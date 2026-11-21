@@ -9,7 +9,7 @@ import { getSettings } from "~/services/user-settings.server";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES } from "~/services/drive-tools.server";
 import { getMcpToolDefinitions } from "~/services/mcp-tools.server";
 import { HUBWORK_TOOL_DEFINITIONS, HUBWORK_TOOL_DEFINITIONS_EXTRA } from "~/services/hubwork-tool-definitions";
-import { getEnabledMcpServers, supportsWebSearch } from "~/types/settings";
+import { GEMINI_REASONING_EFFORTS, getEnabledMcpServers, supportsWebSearch } from "~/types/settings";
 import type { ToolDefinition, McpServerConfig, ModelType } from "~/types/settings";
 import type { Message, StreamChunk } from "~/types/chat";
 import { createLogContext, emitLog } from "~/services/logger.server";
@@ -46,7 +46,7 @@ const InteractionsChatRequestSchema = z.object({
   driveToolMode: z.enum(["all", "noSearch", "readOnly", "none"]).optional(),
   mcpServerIds: z.array(z.string()).optional(),
   webSearchEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(["default", "none", "minimal", "low", "medium", "high"]).optional(),
+  reasoningEffort: z.enum(GEMINI_REASONING_EFFORTS).optional(),
   settings: z.object({
     ragTopK: z.number().optional(),
   }).optional(),

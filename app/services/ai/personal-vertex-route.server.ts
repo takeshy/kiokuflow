@@ -26,6 +26,7 @@ import {
 } from "../drive-tools.server";
 import { getMcpToolDefinitions, executeMcpTool } from "../mcp-tools.server";
 import {
+  GEMINI_REASONING_EFFORTS,
   getDriveToolModeConstraint,
   getEnabledMcpServers,
   supportsWebSearch,
@@ -74,7 +75,7 @@ const ChatRequestSchema = z.object({
     )
     .optional(),
   webSearchEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(["default", "none", "minimal", "low", "medium", "high"]).optional(),
+  reasoningEffort: z.enum(GEMINI_REASONING_EFFORTS).optional(),
   requirePlanApproval: z.boolean().optional(),
   settings: z.object({
     maxFunctionCalls: z.number().optional(),

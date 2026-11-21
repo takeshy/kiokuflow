@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { availableChatModels } from "./chat-dispatch";
-import { DEFAULT_USER_SETTINGS, getAvailableModels, isExternalChatModel, type UserSettings } from "~/types/settings";
+import { DEFAULT_USER_SETTINGS, GEMINI_4_NEON, getAvailableModels, isExternalChatModel, type UserSettings } from "~/types/settings";
 import { VERTEX_MODELS } from "~/services/ai/models";
 
 const configured: UserSettings = {
@@ -49,4 +49,12 @@ test("personal Vertex and organization projects keep Gemini/Vertex model restric
   const project = { projectId: "project", orgId: "org", allowedModels: [allowed, "gpt-6.1-terra"] };
   assert.deepEqual(availableChatModels(project, "free", configured).map((model) => model.name), [allowed]);
   assert.equal(availableChatModels({ ...project, allowedModels: [] }, "free", configured).length, Object.values(VERTEX_MODELS).length);
+});
+
+test("Gemini 4 Neon is selectable on paid Gemini API and eligible Vertex projects", () => {
+  assert.equal(availableChatModels(null, "free").some(({ name }) => name === GEMINI_4_NEON), false);
+  assert.equal(availableChatModels(null, "paid").some(({ name }) => name === GEMINI_4_NEON), true);
+  assert.equal(availableChatModels(null, "free", { usePersonalVertex: true }).some(({ name }) => name === GEMINI_4_NEON), true);
+  const project = { projectId: "project", orgId: "org", allowedModels: [GEMINI_4_NEON] };
+  assert.deepEqual(availableChatModels(project, "free").map(({ name }) => name), [GEMINI_4_NEON]);
 });

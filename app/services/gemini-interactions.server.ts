@@ -14,7 +14,8 @@ import {
 } from "@google/genai";
 import type { Message, StreamChunk, StreamChunkUsage, ToolCall, Attachment, WebSearchSource } from "~/types/chat";
 import type { ToolDefinition, ToolPropertyDefinition, ModelType, GeminiReasoningEffort } from "~/types/settings";
-import { supportsWebSearch } from "~/types/settings";
+import { GEMINI_4_NEON, resolveGeminiThinkingLevel, supportsWebSearch } from "~/types/settings";
+import { estimateNeonTokenCost } from "./ai/models";
 import { formatFileSearchSource, MODEL_PRICING, SEARCH_GROUNDING_COST } from "./gemini-chat-core";
 
 
@@ -282,27 +283,17 @@ export function buildInteractionInput(
 // Generation config
 // ---------------------------------------------------------------------------
 
-type ThinkingLevel = "minimal" | "low" | "medium" | "high";
-
 export function buildGenerationConfig(
   model: ModelType,
   reasoningEffort: GeminiReasoningEffort = "default",
 ): Interactions.GenerationConfig | undefined {
-  const modelLower = model.toLowerCase();
-  // Gemma 4: thinking is built-in (always on), config parameters not supported
-  if (modelLower.includes("gemma")) return undefined;
-
-  if (reasoningEffort === "default") return undefined;
-  const thinkingLevel: ThinkingLevel = reasoningEffort === "none"
-    ? (modelLower.includes("flash-lite") ? "minimal" : "low")
-    : reasoningEffort === "minimal" && modelLower.includes("pro")
-    ? "low"
-    : reasoningEffort;
+  const thinkingLevel = resolveGeminiThinkingLevel(model, reasoningEffort);
+  if (!thinkingLevel) return undefined;
 
   return {
     thinking_level: thinkingLevel,
     thinking_summaries: "auto",
-  } as Interactions.GenerationConfig;
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -363,6 +354,7 @@ export function buildToolResultInput(toolResults: ToolResultInput[]): Interactio
 
 interface InteractionsUsage {
   total_input_tokens?: number;
+  total_cached_tokens?: number;
   total_output_tokens?: number;
   total_tokens?: number;
   total_thought_tokens?: number;
@@ -377,7 +369,9 @@ function extractUsage(usage: InteractionsUsage | undefined, model?: string): Str
   const pricing = model ? MODEL_PRICING[model] : undefined;
   const inputCost = pricing ? inputTokens * pricing.input : undefined;
   const outputCost = pricing ? outputTokens * pricing.output : undefined;
-  const totalCost = inputCost !== undefined && outputCost !== undefined ? inputCost + outputCost : undefined;
+  const totalCost = model === GEMINI_4_NEON
+    ? estimateNeonTokenCost(inputTokens, usage.total_cached_tokens ?? 0, outputTokens + thinkingTokens)
+    : inputCost !== undefined && outputCost !== undefined ? inputCost + outputCost : undefined;
 
   return {
     inputTokens: inputTokens || undefined,
@@ -420,24 +414,16 @@ export async function* streamInteraction(
 
   let ragEmitted = false;
 
-  const createParams: Record<string, unknown> = {
+  const createParams: Interactions.InteractionCreateParams.CreateModelInteractionParamsStreaming = {
     model: params.model,
     input: params.input,
     stream: true,
     store: true,
+    system_instruction: params.systemPrompt || undefined,
+    tools: params.tools?.length ? params.tools : undefined,
+    previous_interaction_id: params.previousInteractionId || undefined,
+    generation_config: params.generationConfig,
   };
-  if (params.systemPrompt) {
-    createParams.system_instruction = params.systemPrompt;
-  }
-  if (params.tools && params.tools.length > 0) {
-    createParams.tools = params.tools;
-  }
-  if (params.previousInteractionId) {
-    createParams.previous_interaction_id = params.previousInteractionId;
-  }
-  if (params.generationConfig) {
-    createParams.generation_config = params.generationConfig;
-  }
 
   let currentInteractionId: string | undefined;
   const functionCallsToProcess: ToolCall[] = [];
@@ -448,13 +434,10 @@ export async function* streamInteraction(
   let fileSearchUsed = false;
   let webSearchEmitted = false;
   let finalUsage: StreamChunkUsage | undefined;
+  let awaitingContinuation = false;
 
   try {
-    // @google/genai 2.13's exported streaming alias omits the `stream: true`
-    // discriminant. Restore it so TypeScript selects the streaming overload.
-    const stream = await ai.interactions.create(
-      createParams as unknown as Interactions.CreateModelInteractionParamsStreaming & { stream: true },
-    );
+    const stream = await ai.interactions.create(createParams);
 
     for await (const event of stream) {
       const eventType = (event as { event_type?: string }).event_type;
@@ -620,18 +603,21 @@ export async function* streamInteraction(
 
         case "interaction.completed": {
           const interaction = (event as { interaction?: { status?: string; usage?: InteractionsUsage } }).interaction;
-          if (interaction?.usage) {
-            finalUsage = extractUsage(interaction.usage, params.model);
-            // Add search grounding cost
-            if (params.webSearchEnabled && webSearchEmitted && SEARCH_GROUNDING_COST[params.model] !== undefined) {
-              finalUsage = {
-                ...finalUsage,
-                totalCost: (finalUsage?.totalCost ?? 0) + SEARCH_GROUNDING_COST[params.model],
-              };
-            }
+          const usage = extractUsage(interaction?.usage, params.model);
+          if (usage) {
+            finalUsage = finalUsage ? {
+              inputTokens: (finalUsage.inputTokens ?? 0) + (usage.inputTokens ?? 0),
+              outputTokens: (finalUsage.outputTokens ?? 0) + (usage.outputTokens ?? 0),
+              thinkingTokens: (finalUsage.thinkingTokens ?? 0) + (usage.thinkingTokens ?? 0),
+              totalTokens: (finalUsage.totalTokens ?? 0) + (usage.totalTokens ?? 0),
+              totalCost: usage.totalCost === undefined ? undefined : (finalUsage.totalCost ?? 0) + usage.totalCost,
+            } : usage;
           }
 
           const status = interaction?.status;
+          // The SDK streams a separate completion event for each continued segment.
+          awaitingContinuation = status === "requires_continuation";
+          if (awaitingContinuation) break;
           if (status === "failed") {
             yield { type: "error", error: "Response failed (possibly blocked by safety filters)" };
             return;
@@ -649,6 +635,15 @@ export async function* streamInteraction(
           return;
         }
       }
+    }
+
+    if (awaitingContinuation) {
+      yield { type: "error", error: "The response ended before Gemini could continue generating." };
+      return;
+    }
+
+    if (finalUsage && params.webSearchEnabled && webSearchEmitted && SEARCH_GROUNDING_COST[params.model] !== undefined) {
+      finalUsage.totalCost = (finalUsage.totalCost ?? 0) + SEARCH_GROUNDING_COST[params.model];
     }
 
     // Merge streamed arguments into function calls

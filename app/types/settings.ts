@@ -198,7 +198,10 @@ export interface McpAppUiResource {
 
 // API Plan
 export type ApiPlan = "paid" | "free";
-export type GeminiReasoningEffort = "default" | "none" | "minimal" | "low" | "medium" | "high";
+export const GEMINI_REASONING_EFFORTS = ["default", "none", "minimal", "low", "medium", "high", "xhigh"] as const;
+export type GeminiReasoningEffort = (typeof GEMINI_REASONING_EFFORTS)[number];
+export const GEMINI_4_NEON = "gemini-4-neon";
+const NEON_REASONING_EFFORTS = ["default", "low", "medium", "high", "xhigh"] as const;
 
 // Drive Tool Mode
 export type DriveToolMode = "all" | "noSearch" | "readOnly" | "none";
@@ -310,6 +313,7 @@ export type ModelType =
   | "gpt-5.4-mini"
   | "gpt-5.4-nano"
   | "o3"
+  | typeof GEMINI_4_NEON
   | "gemini-3.8-flash"
   | "gemini-3.1-pro-preview"
   | "gemini-3.1-pro-preview-customtools"
@@ -391,6 +395,7 @@ export function getChatApiKey(model: string, keys: { geminiApiKey?: string; open
 
 /** Shared reasoning controls expose only efforts valid for the selected model. */
 export function getReasoningEfforts(model: string): GeminiReasoningEffort[] {
+  if (model === GEMINI_4_NEON) return [...NEON_REASONING_EFFORTS];
   if (parseCompatibleModel(model)) return ["default", "none", "low", "medium", "high"];
   if (isOpenAIModel(model)) {
     if (model.endsWith("-pro")) return ["default", "medium", "high"];
@@ -402,11 +407,29 @@ export function getReasoningEfforts(model: string): GeminiReasoningEffort[] {
     : ["default", "none", "minimal", "low", "medium", "high"];
 }
 
+export function resolveGeminiThinkingLevel(
+  model: ModelType,
+  requested: GeminiReasoningEffort | boolean,
+): Exclude<GeminiReasoningEffort, "default" | "none"> | undefined {
+  const modelLower = model.toLowerCase();
+  const effort = typeof requested === "boolean" ? (requested ? "high" : "none") : requested;
+  if (modelLower.includes("gemma") || effort === "default") return undefined;
+  if (effort === "xhigh") return modelLower === GEMINI_4_NEON ? effort : undefined;
+  if (effort === "none") return modelLower.includes("flash-lite") ? "minimal" : "low";
+  if (effort === "minimal" && (modelLower === GEMINI_4_NEON || modelLower.includes("pro"))) return "low";
+  return effort;
+}
+
 export const PAID_MODELS: ModelInfo[] = [
   {
     name: "gemini-3.8-flash",
     displayName: "Gemini 3.8 Flash",
     description: "Latest fast model with 1M context (recommended)",
+  },
+  {
+    name: GEMINI_4_NEON,
+    displayName: "Gemini 4 Neon",
+    description: "Frontier reasoning model with 1M context",
   },
   {
     name: "gemini-3.1-pro-preview",

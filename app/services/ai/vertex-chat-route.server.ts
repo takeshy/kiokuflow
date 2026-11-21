@@ -16,7 +16,7 @@ import {
 import { streamWithTools } from "../gemini-vertex.server";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES, executeStorageTool } from "../storage-tools.server";
 import { getMcpToolDefinitions, executeMcpTool } from "../mcp-tools.server";
-import { getDriveToolModeConstraint, getEnabledMcpServers, supportsWebSearch } from "~/types/settings";
+import { GEMINI_REASONING_EFFORTS, getDriveToolModeConstraint, getEnabledMcpServers, supportsWebSearch } from "~/types/settings";
 import type { ToolDefinition, McpServerConfig, ModelType } from "~/types/settings";
 import type { Message, StreamChunk } from "~/types/chat";
 import {
@@ -57,7 +57,7 @@ const ChatRequestSchema = z.object({
     headers: z.record(z.string(), z.string()).optional(),
   }).passthrough()).optional(),
   webSearchEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(["default", "none", "minimal", "low", "medium", "high"]).optional(),
+  reasoningEffort: z.enum(GEMINI_REASONING_EFFORTS).optional(),
   requirePlanApproval: z.boolean().optional(),
   settings: z.object({
     maxFunctionCalls: z.number().optional(),

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ThinkingLevel } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import { getThinkingConfig } from "./gemini-content-builders";
 import { buildGenerationConfig } from "./gemini-interactions.server";
+import { GEMINI_4_NEON, getReasoningEfforts } from "~/types/settings";
 
 test("Gemini reasoning default leaves API defaults unchanged", () => {
   assert.equal(getThinkingConfig("gemini-3.8-flash", "default"), undefined);
@@ -55,4 +56,35 @@ test("legacy enableThinking boolean maps to high / none", () => {
     includeThoughts: true,
     thinkingLevel: ThinkingLevel.MINIMAL,
   });
+});
+
+test("Gemini 4 Neon exposes its supported levels and maps older low-effort settings", () => {
+  assert.deepEqual(getReasoningEfforts(GEMINI_4_NEON), ["default", "low", "medium", "high", "xhigh"]);
+  assert.equal(getThinkingConfig(GEMINI_4_NEON, "xhigh")?.thinkingLevel, "XHIGH");
+  assert.equal(buildGenerationConfig(GEMINI_4_NEON, "xhigh")?.thinking_level, "xhigh");
+  for (const effort of ["none", "minimal"] as const) {
+    assert.equal(getThinkingConfig(GEMINI_4_NEON, effort)?.thinkingLevel, "LOW");
+    assert.equal(buildGenerationConfig(GEMINI_4_NEON, effort)?.thinking_level, "low");
+  }
+  assert.equal(getThinkingConfig("gemini-3.8-flash", "xhigh"), undefined);
+  assert.equal(buildGenerationConfig("gemini-3.8-flash", "xhigh"), undefined);
+});
+
+test("the SDK sends Neon's extra-high level with GenerateContent", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    assert.match(request.url, /\/models\/gemini-4-neon:generateContent$/);
+    assert.deepEqual((await request.json()).generationConfig.thinkingConfig, {
+      includeThoughts: true,
+      thinkingLevel: "XHIGH",
+    });
+    return Response.json({ candidates: [{ content: { role: "model", parts: [{ text: "Hello" }] } }] });
+  });
+  const response = await new GoogleGenAI({ apiKey: "test-key" }).models.generateContent({
+    model: GEMINI_4_NEON,
+    contents: "Hello",
+    config: { thinkingConfig: getThinkingConfig(GEMINI_4_NEON, "xhigh") },
+  });
+  assert.equal(response.text, "Hello");
+  assert.equal(fetch.mock.callCount(), 1);
 });

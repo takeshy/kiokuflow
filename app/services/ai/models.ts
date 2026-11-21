@@ -6,9 +6,24 @@
  * VERTEX_MODELS, narrowed per project by allowedModels/assertModelAllowed).
  */
 
+import { GEMINI_4_NEON } from "~/types/settings";
+
+const NEON_CACHED_INPUT_RATE = 0.15 / 1e6;
+
+export function estimateNeonTokenCost(
+  inputTokens: number,
+  cachedInputTokens: number,
+  outputTokens: number,
+): number {
+  const cached = Math.min(inputTokens, cachedInputTokens);
+  const pricing = MODEL_PRICING[GEMINI_4_NEON];
+  return (inputTokens - cached) * pricing.input + cached * NEON_CACHED_INPUT_RATE + outputTokens * pricing.output;
+}
+
 // Model pricing per token (USD) for the genai-key provider.
 // Source: https://ai.google.dev/pricing
 export const MODEL_PRICING: Record<string, { input: number; output: number }> = {
+  [GEMINI_4_NEON]: { input: 3.00 / 1e6, output: 15.00 / 1e6 },
   "gemini-3.8-flash":       { input: 1.50 / 1e6, output: 7.50 / 1e6 },
   "gemini-3.5-flash-lite": { input: 0.30 / 1e6, output: 2.50 / 1e6 },
   "gemini-3.1-pro-preview": { input: 2.00 / 1e6, output: 12.00 / 1e6 },
@@ -44,6 +59,7 @@ export function hasVertexPrice(model: string): boolean {
 
 // Grounding with Google Search cost per prompt (USD)
 export const SEARCH_GROUNDING_COST: Record<string, number> = {
+  [GEMINI_4_NEON]: 14 / 1000,
   "gemini-3.8-flash": 14 / 1000,
   "gemini-3.1-pro-preview": 14 / 1000,
   "gemini-3.1-pro-preview-customtools": 14 / 1000,
@@ -59,6 +75,7 @@ export const SEARCH_GROUNDING_COST: Record<string, number> = {
  */
 export const VERTEX_MODELS = {
   pro: "gemini-3.1-pro-preview",
+  neon: GEMINI_4_NEON,
   flash: "gemini-3.8-flash",
   flashLite: "gemini-3.5-flash-lite",
   gemma4: "gemma-4-31b-it",

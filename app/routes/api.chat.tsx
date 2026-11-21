@@ -1,5 +1,5 @@
 import { isLocalRuntime } from "~/services/app-runtime.server";
-import { getChatApiKey } from "~/types/settings";
+import { GEMINI_REASONING_EFFORTS, getChatApiKey } from "~/types/settings";
 import { retrievePersonalRagForChat } from "~/services/rag-index.server";
 import { serverCompatibleOptions } from "~/services/compatible-provider.server";
 import { formatRagContext } from "~/services/rag-context";
@@ -39,7 +39,7 @@ const ChatRequestSchema = z.object({
     headers: z.record(z.string(), z.string()).optional(),
   }).passthrough()).optional(),
   webSearchEnabled: z.boolean().optional(),
-  reasoningEffort: z.enum(["default", "none", "minimal", "low", "medium", "high"]).optional(),
+  reasoningEffort: z.enum(GEMINI_REASONING_EFFORTS).optional(),
   apiPlan: z.string().optional(),
   settings: z.object({
     maxFunctionCalls: z.number().optional(),

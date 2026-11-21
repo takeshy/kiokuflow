@@ -6,7 +6,6 @@
 import {
   GoogleGenAI,
   Type,
-  ThinkingLevel,
   FinishReason,
   HarmCategory,
   HarmBlockThreshold,
@@ -21,6 +20,9 @@ import {
 } from "@google/genai";
 import type { Message, StreamChunk, StreamChunkUsage, ToolCall, GeneratedImage, WebSearchSource } from "~/types/chat";
 import type { ToolDefinition, ToolPropertyDefinition, ModelType, GeminiReasoningEffort } from "~/types/settings";
+import { GEMINI_4_NEON } from "~/types/settings";
+import { getThinkingConfig } from "./gemini-content-builders";
+export { getThinkingConfig };
 
 // Default safety settings per Gemini best practices
 // Using BLOCK_MEDIUM_AND_ABOVE as a balanced default
@@ -330,7 +332,7 @@ export function toolsToGeminiFormat(tools: ToolDefinition[]): Tool[] {
 
 // Pricing tables live in the unified model registry (ai/models.ts);
 // imported for local use and re-exported for existing importers.
-import { MODEL_PRICING, SEARCH_GROUNDING_COST } from "./ai/models";
+import { estimateNeonTokenCost, MODEL_PRICING, SEARCH_GROUNDING_COST } from "./ai/models";
 export { MODEL_PRICING, SEARCH_GROUNDING_COST };
 
 function addWebSource(sources: WebSearchSource[], url?: string, title?: string): void {
@@ -349,7 +351,7 @@ interface ExtractedUsage {
 }
 
 function extractUsage(
-  usageMetadata: { promptTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number; thoughtsTokenCount?: number } | undefined,
+  usageMetadata: { promptTokenCount?: number; cachedContentTokenCount?: number; candidatesTokenCount?: number; totalTokenCount?: number; thoughtsTokenCount?: number } | undefined,
   options?: { model?: string; webSearchUsed?: boolean }
 ): ExtractedUsage | undefined {
   if (!usageMetadata) return undefined;
@@ -358,9 +360,11 @@ function extractUsage(
   const outputTokens = usageMetadata.candidatesTokenCount ?? 0;
   const thinkingTokens = usageMetadata.thoughtsTokenCount ?? 0;
   const pricing = model ? MODEL_PRICING[model] : undefined;
-  const inputCost = pricing ? inputTokens * pricing.input : undefined;
-  // candidatesTokenCount already includes thinking tokens in Gemini's accounting
-  const outputCost = pricing ? outputTokens * pricing.output : undefined;
+  const inputCost = model === GEMINI_4_NEON
+    ? estimateNeonTokenCost(inputTokens, usageMetadata.cachedContentTokenCount ?? 0, 0)
+    : pricing ? inputTokens * pricing.input : undefined;
+  const billableOutput = model === GEMINI_4_NEON ? outputTokens + thinkingTokens : outputTokens;
+  const outputCost = pricing ? billableOutput * pricing.output : undefined;
   let totalCost = inputCost !== undefined && outputCost !== undefined ? inputCost + outputCost : undefined;
 
   if (options?.webSearchUsed && model && SEARCH_GROUNDING_COST[model] !== undefined) {
@@ -387,21 +391,6 @@ function toStreamChunkUsage(usage: ExtractedUsage | undefined): StreamChunkUsage
     totalTokens: usage.total,
     totalCost: usage.totalCost,
   };
-}
-
-export function getThinkingConfig(model: ModelType, requested: GeminiReasoningEffort | boolean = "default") {
-  const modelLower = model.toLowerCase();
-  // Gemma 4: thinking is built-in (always on), config parameters not supported
-  if (modelLower.includes("gemma")) return undefined;
-  // Gemini 3.8 Flash and 3.5 Flash Lite use thinkingLevel; thinkingBudget is unsupported.
-  const reasoningEffort = typeof requested === "boolean" ? (requested ? "high" : "none") : requested;
-  if (reasoningEffort === "default") return undefined;
-  const level = reasoningEffort === "none"
-    ? (modelLower.includes("flash-lite") ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW)
-    : reasoningEffort === "minimal" && modelLower.includes("pro")
-    ? ThinkingLevel.LOW
-    : reasoningEffort.toUpperCase() as ThinkingLevel;
-  return { includeThoughts: true, thinkingLevel: level };
 }
 
 /**

@@ -23,6 +23,7 @@ import type {
   ToolDefinition,
   ToolPropertyDefinition,
 } from "~/types/settings";
+import { resolveGeminiThinkingLevel } from "~/types/settings";
 
 export interface DriveToolMediaResult {
   __mediaData: {
@@ -221,14 +222,6 @@ export function getThinkingConfig(
   model: ModelType,
   requested: GeminiReasoningEffort | boolean = "default",
 ) {
-  const modelLower = model.toLowerCase();
-  if (modelLower.includes("gemma")) return undefined;
-  const reasoningEffort = typeof requested === "boolean" ? (requested ? "high" : "none") : requested;
-  if (reasoningEffort === "default") return undefined;
-  const level = reasoningEffort === "none"
-    ? (modelLower.includes("flash-lite") ? ThinkingLevel.MINIMAL : ThinkingLevel.LOW)
-    : reasoningEffort === "minimal" && modelLower.includes("pro")
-    ? ThinkingLevel.LOW
-    : reasoningEffort.toUpperCase() as ThinkingLevel;
-  return { includeThoughts: true, thinkingLevel: level };
+  const level = resolveGeminiThinkingLevel(model, requested);
+  return level ? { includeThoughts: true, thinkingLevel: level.toUpperCase() as ThinkingLevel } : undefined;
 }

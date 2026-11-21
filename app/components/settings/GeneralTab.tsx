@@ -130,7 +130,7 @@ export function GeneralTab({
 
   // Personal Vertex spends a prepaid balance, so it can only offer models the
   // usage recorder knows a price for.
-  const vertexModels = availableModels.filter((model) => hasVertexPrice(model.name));
+  const vertexModels = getAvailableModels("paid").filter((model) => hasVertexPrice(model.name));
 
   // Sensitive field state (controlled to survive re-renders after fetcher submission)
   const [geminiApiKey, setGeminiApiKey] = useState("");

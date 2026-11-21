@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { action } from "~/routes/settings";
-import { DEFAULT_USER_SETTINGS, type UserSettings } from "~/types/settings";
+import { DEFAULT_USER_SETTINGS, GEMINI_4_NEON, type UserSettings } from "~/types/settings";
 import { configureCommonPassword } from "./api-key-password.server";
 import { decryptStoredApiKey } from "./api-key-crypto";
 import { setTokens, commitSession, getTokens } from "./session.server";
@@ -23,6 +23,34 @@ const drafts = {
   opencodego: { apiKey: "new-go", enabledModels: ["go/model"] },
   jev: { apiKey: "new-jev", enabledModels: [], useOpenRouter: false },
 };
+
+test("Vertex AI can save Neon while the separate Gemini API plan is free", async (t) => {
+  const previousRuntime = process.env.KIOKUFLOW_RUNTIME;
+  t.after(() => {
+    if (previousRuntime === undefined) delete process.env.KIOKUFLOW_RUNTIME;
+    else process.env.KIOKUFLOW_RUNTIME = previousRuntime;
+  });
+  process.env.KIOKUFLOW_RUNTIME = "hosted";
+  clearSettingsCache();
+  let settings: UserSettings = { ...DEFAULT_USER_SETTINGS, apiPlan: "free" };
+  t.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("https://www.googleapis.com/drive/v3/files?")) return Response.json({ files: [{ id: "settings", name: SETTINGS_FILE_NAME }] });
+    if (url.startsWith("https://www.googleapis.com/drive/v3/files/settings")) return Response.json(settings);
+    assert.ok(url.startsWith("https://www.googleapis.com/upload/drive/v3/files/settings"), url);
+    settings = JSON.parse(String(init?.body));
+    return Response.json({ id: "settings" });
+  });
+  const response = await action(args(await request({}, {
+    apiPlan: "free",
+    usePersonalVertex: "on",
+    selectedModel: GEMINI_4_NEON,
+    providerDefaultModels: JSON.stringify({ vertex: GEMINI_4_NEON }),
+  })));
+  assert.equal((await response.json()).success, true);
+  assert.equal(settings.selectedModel, GEMINI_4_NEON);
+  assert.equal(settings.providerDefaultModels?.vertex, GEMINI_4_NEON);
+});
 
 for (const fail of [false, true]) test(`one form Save ${fail ? "keeps all provider settings unchanged on a late verification failure" : "encrypts and saves all four providers and activates newly enabled models"}`, async t => {
   clearSettingsCache();

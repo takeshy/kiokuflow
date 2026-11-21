@@ -64,7 +64,7 @@ export function availableChatModels(projectSelection: ChatProjectSelection | nul
     );
   }
   const provider = activeSettingsProvider(settings ?? {});
-  return getAvailableModels(apiPlan, !!settings?.openai?.encryptedApiKey, settings?.compatibleProviders, settings?.openai)
+  return getAvailableModels(provider === "vertex" ? "paid" : apiPlan, !!settings?.openai?.encryptedApiKey, settings?.compatibleProviders, settings?.openai)
     .filter((model) => {
       if (provider === "openai") return isOpenAIModel(model.name);
       if (provider === "openrouter" || provider === "opencodego") return parseCompatibleModel(model.name)?.provider === provider;

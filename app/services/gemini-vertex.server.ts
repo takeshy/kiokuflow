@@ -12,7 +12,7 @@
  *
  * Patterns ported from /home/takeshy/work/lisa (Rails reference impl):
  *   - No safetySettings (lisa explicitly skips them; Vertex defaults are fine)
- *   - thinkingBudget when thinking is requested (handled by getThinkingConfig)
+ *   - thinkingLevel when thinking is requested (handled by getThinkingConfig)
  *   - tools: [{ google_search: {} }] for web search (next commit)
  *   - retry policy on non-streaming only — streaming partials aren't idempotent
  *
@@ -140,7 +140,7 @@ export async function* streamCompact(
     return;
   }
 
-  const ai = await createVertexClient(params.tenant);
+  const ai = await createVertexClient(params.tenant, params.model);
   const contents = messagesToContents(params.messages);
   const thinkingConfig = getThinkingConfig(params.model, params.reasoningEffort ?? params.enableThinking ?? "default");
 
@@ -207,7 +207,7 @@ export async function generateCompact(params: VertexCallParams): Promise<Generat
     return result;
   }
 
-  const ai = await createVertexClient(params.tenant);
+  const ai = await createVertexClient(params.tenant, params.model);
   const contents = messagesToContents(params.messages);
   const thinkingConfig = getThinkingConfig(params.model, params.reasoningEffort ?? params.enableThinking ?? "default");
 
@@ -255,7 +255,7 @@ export async function generateStructured<T = unknown>(
   params: GenerateStructuredParams,
 ): Promise<GenerateStructuredResult<T>> {
   if (params.billing) await assertAiBudgetAvailable(params.billing);
-  const ai = await createVertexClient(params.tenant);
+  const ai = await createVertexClient(params.tenant, params.model);
   const thinkingConfig = getThinkingConfig(params.model, params.reasoningEffort ?? params.enableThinking ?? "default");
   const { mode } = chooseSchemaMode(params.schema);
 
@@ -846,7 +846,7 @@ export async function* generateWorkflowStream(
 ): AsyncGenerator<WorkflowStreamChunk> {
   try {
     if (billing) await assertAiBudgetAvailable(billing);
-    const ai = await createVertexClient(tenant);
+    const ai = await createVertexClient(tenant, model);
     const thinkingConfig = getThinkingConfig(model, true);
 
     const contents: Array<{ role: "user" | "model"; parts: Array<{ text: string }> }> = [];
@@ -965,7 +965,7 @@ export async function* streamWithTools(
     return;
   }
 
-  const ai = await createVertexClient(params.tenant);
+  const ai = await createVertexClient(params.tenant, params.model);
   const maxFunctionCalls = params.maxFunctionCalls ?? DEFAULT_MAX_FUNCTION_CALLS;
 
   let geminiTools: Tool[] | undefined;

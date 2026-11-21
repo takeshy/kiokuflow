@@ -1,6 +1,6 @@
 import { isLocalRuntime, applyRuntimeSettings } from "~/services/app-runtime.server";
 import { publicDefaultDomain } from "~/services/hubwork-accounts.server";
-import { readProviderDefaultModels } from "~/utils/provider-default-models";
+import { isProviderDefaultModel, readProviderDefaultModels } from "~/utils/provider-default-models";
 import { useState, useEffect } from "react";
 import { normalizeSecretFolder } from "~/dashboard/secret-manager";
 import { data, redirect, useLoaderData, useNavigate, useSearchParams } from "react-router";
@@ -437,7 +437,9 @@ export async function action({ request }: Route.ActionArgs) {
 
         const providers = await prepareProviderSettingsSave(updatedSettings, validTokens, formData.get("providerDrafts"), request.signal);
         Object.assign(updatedSettings, providers.settings);
-        updatedSettings.selectedModel = selectedModel && isModelAllowedForPlan(apiPlan, selectedModel, !!updatedSettings.openai?.encryptedApiKey, updatedSettings.compatibleProviders, updatedSettings.openai)
+        updatedSettings.selectedModel = selectedModel && (usePersonalVertex
+          ? isProviderDefaultModel(updatedSettings, "vertex", selectedModel)
+          : isModelAllowedForPlan(apiPlan, selectedModel, !!updatedSettings.openai?.encryptedApiKey, updatedSettings.compatibleProviders, updatedSettings.openai))
           ? selectedModel : getDefaultModelForPlan(apiPlan);
         updatedSettings.providerDefaultModels = readProviderDefaultModels(formData, updatedSettings);
 

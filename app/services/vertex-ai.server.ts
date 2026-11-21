@@ -9,6 +9,7 @@
 import { GoogleGenAI } from "@google/genai";
 import { google } from "googleapis";
 import type { TenantInfo } from "~/types/enterprise";
+import { GEMINI_4_NEON } from "~/types/settings";
 import {
   getOrganizationVertexGoogleAuthOptions,
   getOrganizationVertexProjectId,
@@ -26,7 +27,11 @@ const GCP_PROJECT_ID = process.env.GCP_PROJECT_ID ?? "";
  * credential when configured. The `tenant` argument provides organization-
  * specific overrides with environment fallbacks.
  */
-export async function createVertexClient(tenant: TenantInfo): Promise<GoogleGenAI> {
+export async function createVertexClient(tenant: TenantInfo, model?: string): Promise<GoogleGenAI> {
+  const location = tenant.vertexLocation?.trim() || (model === GEMINI_4_NEON ? "global" : tenant.region);
+  if (model === GEMINI_4_NEON && !["global", "us", "eu"].includes(location)) {
+    throw new Error("Gemini 4 Neon requires the Vertex AI location global, us, or eu.");
+  }
   const [googleAuthOptions, connectionProjectId] = await Promise.all([
     tenant.vertexOAuthUserId
       ? getUserVertexGoogleAuthOptions(tenant.vertexOAuthUserId)
@@ -41,7 +46,7 @@ export async function createVertexClient(tenant: TenantInfo): Promise<GoogleGenA
   return new GoogleGenAI({
     vertexai: true,
     project: tenant.vertexProjectId?.trim() || connectionProjectId || GCP_PROJECT_ID,
-    location: tenant.vertexLocation?.trim() || tenant.region,
+    location,
     ...(googleAuthOptions ? { googleAuthOptions } : {}),
   });
 }

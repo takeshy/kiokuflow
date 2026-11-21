@@ -68,7 +68,7 @@ export function personalVertexTenant(uid: string, settings: PersonalVertexSettin
     vertexProjectId: own ? settings.personalVertexProjectId?.trim() : process.env.GCP_PROJECT_ID || "",
     vertexLocation: own
       ? settings.personalVertexLocation?.trim() || "global"
-      : process.env.VERTEX_LOCATION || process.env.DEFAULT_TENANT_REGION || "global",
+      : process.env.VERTEX_LOCATION,
     ...(own ? { vertexOAuthUserId: uid, vertexBillingMode: "customer" as const } : {}),
   };
 }
