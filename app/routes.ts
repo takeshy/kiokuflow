@@ -84,6 +84,7 @@ export default [
   route("api/bluesky/client-metadata.json", "routes/api.bluesky.metadata.tsx"),
   route("auth/bluesky/callback", "routes/auth.bluesky.callback.tsx"),
   route("api/kakeratta", "routes/api.kakeratta.tsx"),
+  route("api/chat/routing", "routes/api.chat.routing.tsx"),
   route("api/chat/interactions", "routes/api.chat.interactions.tsx"),
   route("api/chat/compact", "routes/api.chat.compact.tsx"),
   route("api/chat/history", "routes/api.chat.history.tsx"),

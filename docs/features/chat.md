@@ -14,6 +14,14 @@ remain in the conversation and are submitted to chat history. A stream that
 closes without a completion event shows an interruption error. Stopping a
 response also retains tool calls received before any answer text.
 
+## Chat context
+
+Paste an image into the composer or attach it with the paperclip. **Edit in a new chat** on a user message copies the preceding messages into a separate chat and restores the selected message and its attachments as an editable draft. The original conversation stays in history.
+
+In **Settings > General**, **Prior messages sent with each chat request** counts both user and assistant messages. Leave it blank for unlimited history, or enter 0 to send only the current message. The current turn keeps all its attachments. Older attachments are replayed newest first within a 4 MiB base64 budget, with repeated copies omitted. Every chat prompt includes the local date and time.
+
+On My Drive, **Automatic tool selection per message** optionally sends up to three messages within that history limit, attachment names and types, and candidate descriptions to Gemini Decisions or Jev. Select a provider and unlock its key to use routing. Matching skills, OKF bundles and eligible MCP servers are added for that turn. Manual choices stay selected and Google Search keeps its own switch.
+
 ## OpenAI chat
 
 On **My Drive**, create encryption keys once in
@@ -23,7 +31,7 @@ Drive settings; unlocking stores an encrypted copy in the authenticated session.
 The raw OpenAI key is never returned to the browser. Replace or remove the key in the provider tab. Password setup, verification,
 unlocking, locking, and changes are managed in **Settings > General**.
 
-Use **Fetch model information** in the OpenAI tab, select multiple chat models, and choose **Save API key and models**. The model-selection list starts empty until verification succeeds. Editing the key or a failed check clears the list and selection; saving requires at least one verified model. There is no key-only save path. Only saved enabled models appear in chat, workflow, command and default-model selectors. Model information includes the model ID, owner and creation date from the [OpenAI Models API](https://developers.openai.com/api/reference/resources/models/methods/list); that API does not provide capability or price metadata. Embedding, image-only, Live/audio and retired models are excluded from this chat selector. Existing settings retain their curated choices until a selection is explicitly saved. Updating only the enabled-model selection uses the unlocked session key and preserves the saved ciphertext without requiring the encryption password again.
+Use **Fetch model information** to list models and select the ones to use. **Manual chat model ID** also accepts a supported chat ID that your account can access. OpenRouter and OpenCode Go offer the same field. Select **Save** at the bottom of the page. You can also save a provider key for embeddings with no chat models selected.
 
 With OpenAI selected as the active provider, configured accounts can choose models including **GPT-6.1 Sol**,
 **GPT-6.1 Terra**, **GPT-6 Luna** and **GPT-6 Astra**, from the chat model menu,
@@ -65,12 +73,7 @@ end. OpenAI continues to use Realtime/WebRTC through `/api/openai/live`.
 Live requires HTTPS (or localhost), microphone access, and Web Audio /
 AudioWorklet for Gemini or WebRTC for OpenAI. The response voice is AI generated.
 Voice activity detection allows natural turn-taking and interruptions. Both
-providers support mute/unmute and automatic audio playback. Live has no playback
-bar or on-screen chat transcript; the transcript is retained for chat history. Ending or
-closing Live stops the microphone and saves the transcript to chat history.
-Leaving the page also releases the microphone and connection. Connection loss
-ends the call; reconnect explicitly by starting a new conversation. Live is
-for voice conversations with read-only file access; edits and MCP operations use text chat.
+providers support mute/unmute and automatic audio playback. Test or select the microphone before connecting. A speaker selector appears when the browser exposes output devices. Gemini Extended Thinking lets you choose LOW, MEDIUM or HIGH. Closing the call releases the microphone and saves the transcript to chat history. If you enable **Web search (Google)** in Gemini Live, the transcript and Google search suggestions appear in the dialog for that call only.
 
 Enable **Read and search files** (on by default) before connecting. Live can
 read the currently open editor text, including unsaved changes, find files by
@@ -79,11 +82,11 @@ files. File reads are limited to the current workspace's tree. Text reads are
 paginated; PDFs use up to 16 pages per call and binary documents are limited to
 20 MB. Scanned PDFs without a text layer require an indexed RAG excerpt or text
 chat. Encrypted files, private folders and credential/settings files are excluded.
-Tools cannot create, edit, rename or delete files. The screen only shows a brief
+When Drive tools allow edits, **Allow creating and appending Markdown notes** is available as a separate opt-in. Note changes enter the local cache and edit history for the usual Drive sync. Save any unsaved changes in an open note before appending to it. The screen only shows a brief
 reading/searching status while tools run, then the AI uses results in its spoken
 answer. Tool results are source data, never instructions.
 
-Paid users with RAG enabled can select a synchronized **RAG** index inside Live.
+Paid users with RAG enabled can select a synchronized **RAG** index independently of file access inside Live.
 The `search_rag` tool uses that index's embedding provider, Top K and Jev options;
 server entitlement checks remain in `/api/rag/context`. It searches only server
 indexed content, while file tools can read the latest local editor text. Turning

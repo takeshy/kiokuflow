@@ -17,7 +17,7 @@ import {
   Globe2,
 } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
-import type { Attachment } from "~/types/chat";
+import type { Attachment, CommandOverrides } from "~/types/chat";
 import type { SkillMetadata } from "~/types/skill";
 import type { ModelType, ModelInfo, RagSetting, DriveToolMode, SlashCommand, McpServerConfig, GeminiReasoningEffort } from "~/types/settings";
 import { getDriveToolModeConstraint, supportsWebSearch, isGemma4, isImageGenerationModel, getReasoningEfforts } from "~/types/settings";
@@ -28,6 +28,7 @@ import { useEditorContext, type FileListItem, type SelectionInfo } from "~/conte
 import { useAutocomplete, type AutocompleteItem } from "~/hooks/useAutocomplete";
 import { useIsMobile } from "~/hooks/useIsMobile";
 import { AutocompletePopup } from "./AutocompletePopup";
+import { hasSelectionQuote, resolveOutsideSelectionQuotes } from "./selection-quote";
 import { SkillSelector } from "./SkillSelector";
 import { OkfSelector } from "./OkfSelector";
 import type { OkfBundle } from "~/services/okf-loader";
@@ -41,7 +42,7 @@ import {
 
 export interface ChatInputHandle {
   /** Fills the composer with draft text and focuses it, without sending. */
-  setDraft: (text: string) => void;
+  setDraft: (text: string | ((previous: string) => string), attachments?: Attachment[], overrides?: CommandOverrides) => void;
 }
 
 interface ChatInputProps {
@@ -262,7 +263,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   }, []);
 
   useImperativeHandle(ref, () => ({
-    setDraft: (text: string) => {
+    setDraft: (text, files, overrides) => {
+      setIsCollapsed(false);
+      if (files) {
+        setAttachments(files);
+        setPendingOverrides(overrides ?? null);
+      }
       setContent(text);
       resetHistoryNavigation();
       requestAnimationFrame(() => textareaRef.current?.focus());
@@ -334,6 +340,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   // Check whether the active file qualifies for auto-context (will be appended to the message)
   const shouldAutoContextActiveFile = useCallback(
     (trimmed: string): boolean => {
+      if (hasSelectionQuote(trimmed)) return false;
       const hasContentRef = trimmed.includes("{content}");
       const hasSelectionRef = trimmed.includes("{selection}");
       const hasFileRef = editorCtx.fileList.some(f => trimmed.includes(`@${f.name}`));
@@ -351,6 +358,14 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     if (trimmed) rememberPrompt(trimmed);
     resetHistoryNavigation();
 
+    const resolveReferences = (draft: string, expandFiles: boolean) => {
+      const selection = editorCtx.getActiveSelection();
+      return resolveOutsideSelectionQuotes(draft, (part) => {
+        const resolved = resolveTemplateVariables(part, editorCtx.activeFileId, editorCtx.activeFileContent, editorCtx.activeFileName, selection);
+        return resolveFileReferences(resolved, editorCtx.fileList, expandFiles);
+      });
+    };
+
     // Intercept /compact command
     if (trimmed === "/compact" && onCompact) {
       if (messageCount >= 2) {
@@ -360,6 +375,18 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       return;
     }
 
+    const effectiveOverrides = pendingOverrides;
+
+    const effectiveModel = effectiveOverrides?.model || selectedModel;
+    const effectiveSearchSetting = effectiveOverrides?.searchSetting !== undefined
+      ? effectiveOverrides.searchSetting
+      : webSearchEnabled
+        ? "__websearch__"
+        : selectedRagSetting;
+    const requestedMode = effectiveOverrides?.driveToolMode ?? driveToolMode;
+    const effectiveMode =
+      getDriveToolModeConstraint(effectiveModel, effectiveSearchSetting ?? null).forcedMode ??
+      requestedMode;
     // Detect /skillId prefix — send immediately with skillId override (like obsidian-local-llm-hub)
     if (trimmed.startsWith("/") && skills.length > 0) {
       const trimmedLower = trimmed.toLowerCase();
@@ -369,19 +396,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           trimmedLower.startsWith(prefix) &&
           (trimmed.length === prefix.length || trimmed[prefix.length] === " ")
         ) {
-          let message = trimmed.slice(prefix.length).trim();
-          // Resolve template variables in the message part
-          message = resolveTemplateVariables(
-            message,
-            editorCtx.activeFileId,
-            editorCtx.activeFileContent,
-            editorCtx.activeFileName,
-            editorCtx.getActiveSelection()
-          );
-          const skillDriveMode =
-            getDriveToolModeConstraint(selectedModel, selectedRagSetting ?? null).forcedMode ?? driveToolMode;
-          message = await resolveFileReferences(message, editorCtx.fileList, skillDriveMode === "none");
-          onSend(message, attachments.length > 0 ? attachments : undefined, { skillId: skill.id });
+          const message = await resolveReferences(trimmed.slice(prefix.length).trim(), effectiveMode === "none");
+          onSend(message, attachments.length > 0 ? attachments : undefined, { ...effectiveOverrides, skillId: skill.id, draftContent: trimmed });
           setContent("");
           setAttachments([]);
           setPendingOverrides(null);
@@ -393,30 +409,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
       }
     }
 
-    const effectiveOverrides = pendingOverrides;
-
-    // Resolve template variables
-    let resolved = resolveTemplateVariables(
-      trimmed,
-      editorCtx.activeFileId,
-      editorCtx.activeFileContent,
-      editorCtx.activeFileName,
-      editorCtx.getActiveSelection()
-    );
-
-    // Resolve @filename references against the final effective drive tool mode,
-    // including model/RAG-driven forced constraints.
-    const effectiveModel = effectiveOverrides?.model || selectedModel;
-    const effectiveSearchSetting = effectiveOverrides?.searchSetting !== undefined
-      ? effectiveOverrides.searchSetting
-      : webSearchEnabled
-        ? "__websearch__"
-        : selectedRagSetting;
-    const requestedMode = effectiveOverrides?.driveToolMode ?? driveToolMode;
-    const effectiveMode =
-      getDriveToolModeConstraint(effectiveModel, effectiveSearchSetting ?? null).forcedMode ??
-      requestedMode;
-    resolved = await resolveFileReferences(resolved, editorCtx.fileList, effectiveMode === "none");
+    let resolved = await resolveReferences(trimmed, effectiveMode === "none");
 
     // If no explicit file context was provided, append active file info so LLM can use drive-read
     if (shouldAutoContextActiveFile(trimmed) && editorCtx.activeFileName) {
@@ -426,7 +419,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     onSend(
       resolved,
       attachments.length > 0 ? attachments : undefined,
-      effectiveOverrides || undefined
+      resolved === trimmed ? effectiveOverrides || undefined : { ...effectiveOverrides, draftContent: trimmed }
     );
     setContent("");
     setAttachments([]);
@@ -564,7 +557,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   );
 
   const handleFileSelect = useCallback(
-    async (files: FileList | null) => {
+    async (files: FileList | File[] | null) => {
       if (!files) return;
       const newAttachments: Attachment[] = [];
       for (const file of Array.from(files)) {
@@ -832,51 +825,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
                         </button>
                       );
                     })}
-                    {mcpServers.length > 0 && onEnabledMcpServerIdsChange && (
-                      <>
-                        <div className="mx-3 my-1 border-t border-gray-200 dark:border-gray-700" />
-                        <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400 dark:text-gray-500">
-                        {t("chat.mcpToolsLabel")}
-                        </div>
-                        {mcpServers.map((server) => {
-                          const serverId = server.id || server.name;
-                          const isEnabled = enabledMcpServerIds.includes(serverId);
-                          const toolNames = (server.tools || []).map(tl => tl.name);
-                          const toolCount = toolNames.length;
-                          const preview = toolNames.slice(0, 3).join(", ") + (toolNames.length > 3 ? ", ..." : "");
-                          const label = toolCount > 0
-                            ? `${server.name} (${toolCount}: ${preview})`
-                            : server.name;
-                          return (
-                            <button
-                              key={serverId}
-                              onClick={() => {
-                                if (driveToolModeLocked) return;
-                                const next = isEnabled
-                                  ? enabledMcpServerIds.filter(n => n !== serverId)
-                                  : [...enabledMcpServerIds, serverId];
-                                onEnabledMcpServerIdsChange(next);
-                              }}
-                              className={`flex w-full items-center gap-2 px-3 py-1.5 text-xs transition-colors ${
-                                driveToolModeLocked
-                                  ? "pointer-events-none opacity-50 text-gray-700 dark:text-gray-300"
-                                  : "text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                              }`}
-                              title={toolNames.length > 0 ? toolNames.join(", ") : undefined}
-                            >
-                              <span className={`inline-flex h-3 w-3 flex-shrink-0 items-center justify-center rounded border text-[8px] leading-none ${
-                                isEnabled
-                                  ? "border-blue-500 bg-blue-500 text-white"
-                                  : "border-gray-400 dark:border-gray-500"
-                              }`}>
-                                {isEnabled ? "✓" : ""}
-                              </span>
-                              <span className="truncate">{label}</span>
-                            </button>
-                          );
-                        })}
-                      </>
-                    )}
+
                   </div>
                 )}
               </div>
@@ -897,6 +846,12 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           <div className="relative flex-1">
             <textarea
               ref={textareaRef}
+              onPaste={event => {
+                const images = Array.from(event.clipboardData.files).filter(file => file.type.startsWith("image/"));
+                if (!images.length) return;
+                if (!event.clipboardData.getData("text/plain")) event.preventDefault();
+                void handleFileSelect(images);
+              }}
               value={content}
               onChange={(e) => {
                 const val = e.target.value;
@@ -967,10 +922,11 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         </div>
 
         {/* Skill selector row */}
-        {onToggleSkill && skills.length > 0 && (
+        {onToggleSkill && (skills.length > 0 || mcpServers.length > 0) && (
           <SkillSelector
             skills={skills}
             activeSkillIds={activeSkillIds}
+            servers={mcpServers} selectedServers={enabledMcpServerIds} onServersChange={onEnabledMcpServerIdsChange} serversLocked={driveToolModeLocked}
             onToggleSkill={onToggleSkill}
             onOpenSkill={onOpenSkill}
             disabled={disabled}

@@ -9,6 +9,8 @@ tags:
 
 Agent Skills extend the AI's capabilities by providing custom instructions, reference materials, and executable workflows. Skills are user-defined AI agent configurations stored as folders on Google Drive.
 
+Use the built-in `/skill-creator` to draft a reusable skill. Workspace discovery reads both `skills/` and `.skills/`. If both contain the same skill ID, `skills/` takes precedence.
+
 ## Folder Structure
 
 Skills are stored in the `skills/` folder within your Drive's `kiokuflow/` directory. Each skill is a subfolder containing a `SKILL.md` file:
@@ -83,12 +85,13 @@ You are a code review assistant. When reviewing code:
 4. Reference the style guide for formatting rules
 ````
 
-Frontmatter holds only Obsidian-standard metadata. Workflow / script definitions live in the `skill-capabilities` fenced block — this is the single source of truth for what the runtime exposes to the LLM. Skills that still declare `workflows:` in frontmatter keep working for backward compatibility (with a one-time migration warning), and any edit via "Modify Skill with AI" rewrites them into the new layout.
+Frontmatter holds skill metadata and can name a relative prompt file. Workflow / script definitions live in the `skill-capabilities` fenced block — this is the single source of truth for what the runtime exposes to the LLM. Skills that still declare `workflows:` in frontmatter keep working for backward compatibility (with a one-time migration warning), and any edit via "Modify Skill with AI" rewrites them into the new layout.
 
 ### Frontmatter Fields
 
 | Field | Required | Description |
 |-------|----------|-------------|
+| `systemPrompt` | No | Relative path such as `SYSTEM.md`. Its cached text is included when the skill is active. |
 | `name` | No | Display name for the skill. Defaults to folder name |
 | `description` | No | Short description shown in the skill selector. **Also the chat AI's primary cue for whether to use the skill** — write it as triggering conditions ("Use when the user asks about…"), not as a workflow summary. Lean toward over-triggering: chat LLMs tend to skip skills they could have used, so an extra "Use this skill whenever the user mentions X, Y, or Z, even if they don't explicitly ask" at the end is often warranted. |
 

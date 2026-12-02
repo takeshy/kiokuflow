@@ -26,6 +26,7 @@ interface SkillFrontmatter {
   name?: string;
   description?: string;
   license?: unknown;
+  systemPrompt?: unknown;
   compatibility?: unknown;
   metadata?: unknown;
   "allowed-tools"?: unknown;
@@ -198,7 +199,7 @@ export async function discoverSkills(
   // bundler can resolve — a static import would break every plain-node consumer.
   const { getBuiltinSkills } = await import("./builtin-skills");
   const builtins = getBuiltinSkills(builtinOptions);
-  const builtinIds = new Set(builtins.map((skill) => skill.id));
+  const discoveredIds = new Set(builtins.map((skill) => skill.id));
   let tree = await getCachedFileTree();
   if (!tree) {
     const remoteMeta = await getCachedRemoteMeta();
@@ -210,8 +211,10 @@ export async function discoverSkills(
 
   const results: SkillMetadata[] = [];
   const roots: Array<{ folder: CachedTreeNode; namespace?: string; validSkillNames?: Set<string> }> = [];
-  const skillsFolder = findChildByName(tree.items, SKILLS_FOLDER_NAME);
-  if (skillsFolder?.isFolder && skillsFolder.children) roots.push({ folder: skillsFolder });
+  for (const name of [SKILLS_FOLDER_NAME, ".skills"]) {
+    const folder = findChildByName(tree.items, name);
+    if (folder?.isFolder && folder.children) roots.push({ folder });
+  }
 
   const agentPluginsFolder = findChildByName(tree.items, "agent-plugins");
   if (agentPluginsFolder?.isFolder && agentPluginsFolder.children) {
@@ -259,7 +262,7 @@ export async function discoverSkills(
           console.warn(`[skills] ${skillLabel}: workflow entry missing "path" — skipped.`);
           continue;
         }
-        const fileId = resolveWorkflowFileId(subFolder.children, wf.path);
+        const fileId = resolveSkillFileId(subFolder.children, wf.path);
         if (!fileId) {
           console.warn(`[skills] ${skillLabel}: workflow file not found at "${wf.path}".`);
         }
@@ -279,8 +282,15 @@ export async function discoverSkills(
       }
     }
 
+    const id = namespace ? `${namespace}.${subFolder.name}` : subFolder.name;
+    if (discoveredIds.has(id)) continue;
+    discoveredIds.add(id);
+    const promptPath = typeof frontmatter.systemPrompt === "string" ? frontmatter.systemPrompt.trim().replace(/^\.\//, "") : "";
+    const systemPromptFileId = promptPath && !/[\\:]/.test(promptPath) && promptPath.split("/").every(part => part && part !== "." && part !== "..")
+      ? resolveSkillFileId(subFolder.children, promptPath) : undefined;
     results.push({
-      id: namespace ? `${namespace}.${subFolder.name}` : subFolder.name,
+      id,
+      systemPromptFileId,
       folderId: subFolder.id,
       skillMdFileId: skillMdNode.id,
       name: skillLabel,
@@ -292,10 +302,10 @@ export async function discoverSkills(
     }
   }
 
-  return [...builtins, ...results.filter((skill) => !builtinIds.has(skill.id))];
+  return [...builtins, ...results];
 }
 
-function resolveWorkflowFileId(
+function resolveSkillFileId(
   skillFolderChildren: CachedTreeNode[],
   relPath: string,
 ): string | undefined {
@@ -349,6 +359,7 @@ export async function loadSkill(
   return {
     ...metadata,
     instructions: body,
+    systemPrompt: metadata.systemPromptFileId ? (await getCachedFile(metadata.systemPromptFileId))?.content : undefined,
     references,
   };
 }
@@ -386,6 +397,7 @@ export function buildSkillSystemPrompt(skills: LoadedSkill[], hubworkAccounts?: 
     if (skill.description) {
       sections.push(skill.description);
     }
+    if (skill.systemPrompt) sections.push(skill.systemPrompt);
     if (isBuiltinSkillFileId(skill.skillMdFileId)) {
       // Built-in skills live in the app bundle, not on Drive, so there is no
       // file to read — inline the instructions and their reference material.

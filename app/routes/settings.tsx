@@ -332,6 +332,14 @@ export async function action({ request }: Route.ActionArgs) {
         const fontSize = Number(formData.get("fontSize")) as FontSize || currentSettings.fontSize;
         const theme = (formData.get("theme") as Theme) || currentSettings.theme || "system";
         const showManagementFolders = formData.get("showManagementFolders") === "on";
+        const submittedLimit = formData.get("chatHistoryLimit");
+        const chatHistoryLimit = submittedLimit === null ? currentSettings.chatHistoryLimit
+          : String(submittedLimit).trim() === "" ? null : Number(submittedLimit);
+        if (chatHistoryLimit != null && (!Number.isSafeInteger(chatHistoryLimit) || chatHistoryLimit < 0)) {
+          return jsonWithCookie({ success: false, message: language === "ja" ? "送信する履歴の件数には0以上の整数を指定してください。" : "Enter a nonnegative whole number for the chat history limit." });
+        }
+        const routing = formData.get("chatRouting") ?? currentSettings.chatRouting;
+        const chatRouting = routing === "gemini" || routing === "jev" ? routing : "off";
         const maxSavedChatHistories = Math.max(0, Number.parseInt(String(formData.get("maxSavedChatHistories") ?? "100"), 10) || 0);
         const manualChatSaveFolder = String(formData.get("manualChatSaveFolder") ?? "").trim().replace(/^\/+|\/+$/g, "");
         if (manualChatSaveFolder.split("/").some((part) => part === "." || part === "..")) {
@@ -397,6 +405,8 @@ export async function action({ request }: Route.ActionArgs) {
           theme,
           showManagementFolders,
           maxSavedChatHistories,
+          chatHistoryLimit,
+          chatRouting,
           manualChatSaveFolder,
           secretManagerFolder,
           okfRoot,

@@ -658,6 +658,17 @@ export function GeneralTab({
         {!showAi && <>
         <div className="mb-6 rounded-md border border-gray-200 p-4 dark:border-gray-700">
           <h3 className="mb-3 text-sm font-semibold">{t("settings.general.chatSettings")}</h3>
+          <Label htmlFor="chatHistoryLimit">{language === "ja" ? "毎回送信する過去のメッセージ数" : "Prior messages sent with each chat request"}</Label>
+          <input id="chatHistoryLimit" name="chatHistoryLimit" type="number" min={0} step={1} defaultValue={settings.chatHistoryLimit ?? ""} className={inputClass} />
+          <p className="mb-3 text-xs text-gray-500">{language === "ja" ? "空欄で無制限、0で今回のメッセージだけを送ります。保存した会話はすべて表示できます。" : "Leave blank for unlimited history. Enter 0 to send only the current message. The full conversation stays in your history."}</p>
+          {!hideGeminiSettings && <>
+          <Label htmlFor="chatRouting">{language === "ja" ? "メッセージごとのツール自動選択" : "Automatic tool selection per message"}</Label>
+          <select id="chatRouting" name="chatRouting" defaultValue={settings.chatRouting || "off"} className={inputClass}>
+            <option value="off">{language === "ja" ? "使用しない" : "Off"}</option>
+            <option value="gemini">Gemini Decisions</option><option value="jev">Jev</option>
+          </select>
+          <p className="mb-3 text-xs text-gray-500">{language === "ja" ? "直近のメッセージと候補の説明を選択したサービスに送り、その回に使うスキル、OKF、MCP サーバーを追加します。" : "Send recent messages and capability descriptions to the selected service to add relevant skills, OKF bundles and MCP servers for this turn."}</p>
+          </>}
           <Label htmlFor="maxSavedChatHistories">{t("settings.general.maxSavedChatHistories")}</Label>
           <input
             id="maxSavedChatHistories"

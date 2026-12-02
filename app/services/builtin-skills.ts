@@ -75,6 +75,12 @@ const DEFINITIONS: BuiltinSkillDefinition[] = [
     BASE_SKILL_MD,
     [BASE_REF_FUNCTIONS, BASE_REF_VIEWS],
   ),
+  definition(
+    "skill-creator",
+    "Create a reusable workspace skill or a personal answer style from chat.",
+    "Create skills/<lowercase-hyphenated-id>/SKILL.md with YAML frontmatter containing name and description, followed by Markdown instructions. Check for an existing skill first. For a reusable system prompt, set systemPrompt: SYSTEM.md and create SYSTEM.md in the same skill folder. Put longer reference material under references/. Show the proposed paths and contents, then create the files after the user approves.",
+    [],
+  ),
   // The dashboard skill folds the whole Base guide in as references so it is
   // self-sufficient: activating it alone gives the model everything it needs
   // to author the backing .base files.

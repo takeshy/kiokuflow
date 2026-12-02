@@ -3,7 +3,7 @@
 // unless the caller is Drive-specific by design.
 // Uses a singleton DB connection for performance.
 
-import { createDiffStr } from "~/utils/edit-history-diff";
+import { appendRestoreDiff, createDiffStr } from "~/utils/edit-history-diff";
 import { isEncryptedFile } from "./crypto-core";
 import type { FileSyncMeta } from "./sync-diff";
 import { parseFrontmatter, isMarkdownFile } from "~/utils/frontmatter";
@@ -819,5 +819,44 @@ export async function applyTimelineSnapshotCAS(input: {
     tx.oncomplete = () => resolve(matched);
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? new Error("Timeline cache transaction aborted"));
+  });
+}
+
+/** Commit a Live note and its undo history together, against the file the call inspected. */
+export async function commitLiveNote(input: {
+  rootFolderId: string; path: string; existingId?: string; expectedCache?: string;
+  previous: string; content: string; checkScope: () => void;
+}): Promise<string> {
+  const db = await getDB();
+  const fileId = input.existingId ?? `new:${input.path}`;
+  const tx = db.transaction(["files", "remoteMeta", "editHistory"], "readwrite");
+  const files = tx.objectStore("files"), metas = tx.objectStore("remoteMeta"), histories = tx.objectStore("editHistory");
+  const metaRequest = metas.get("current"), fileRequest = files.get(fileId), historyRequest = histories.get(fileId);
+  return new Promise((resolve, reject) => {
+    historyRequest.onsuccess = () => {
+      try {
+        input.checkScope();
+        const meta: CachedRemoteMeta | undefined = metaRequest.result;
+        const cached: CachedFile | undefined = fileRequest.result;
+        const history: CachedEditHistoryEntry | undefined = historyRequest.result;
+        if (!meta || meta.rootFolderId !== input.rootFolderId) throw new Error("Workspace changed.");
+        const matches = Object.entries(meta.files).filter(([, file]) => file.name === input.path);
+        if (input.existingId ? matches.length !== 1 || matches[0][0] !== fileId : matches.length > 0) {
+          throw new Error("The note already exists or changed. Check its path.");
+        }
+        if (cached?.content !== input.expectedCache || cached?.encoding === "base64") throw new Error("The note changed. Try again.");
+        const now = new Date().toISOString();
+        files.put({ ...cached, fileId, fileName: input.path, content: input.content, rawContentBase64: undefined,
+          md5Checksum: cached?.md5Checksum ?? meta.files[fileId]?.md5Checksum ?? "", modifiedTime: now, cachedAt: Date.now(),
+          frontmatter: parseFrontmatter(input.content), fmParsedMtime: Date.parse(now) } satisfies CachedFile);
+        histories.put({ fileId, filePath: input.path, diffs: appendRestoreDiff(history?.diffs ?? [], input.previous, input.content, now) });
+        if (!input.existingId) {
+          meta.files[fileId] = { name: input.path, mimeType: "text/markdown", md5Checksum: "", modifiedTime: now, createdTime: now };
+          metas.put(meta);
+        }
+      } catch (error) { tx.abort(); reject(error); }
+    };
+    tx.oncomplete = () => resolve(fileId);
+    tx.onabort = () => reject(tx.error ?? new Error("Note write cancelled"));
   });
 }

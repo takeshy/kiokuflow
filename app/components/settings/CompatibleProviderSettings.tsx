@@ -1,8 +1,9 @@
+import { ManualChatModel } from "./ManualChatModel";
 import { useEffect, useState } from "react";
 import { useRevalidator } from "react-router";
 import { useI18n } from "~/i18n/context";
 import { COMPATIBLE_PROVIDERS, type CompatibleProvider, type OpenAIModelEntry, type UserSettings } from "~/types/settings";
-import { createProviderSettingsDrafts, type ProviderDraftProps } from "~/services/provider-settings-drafts";
+import { createProviderSettingsDrafts, modelChoices, type ProviderDraftProps } from "~/services/provider-settings-drafts";
 import { invalidateIndexCache } from "~/utils/index-cache";
 import { inputClass } from "./shared";
 
@@ -13,7 +14,8 @@ export function CompatibleProviderSettings({ provider, settings, onOpenGeneral, 
   const stored = !!config?.encryptedApiKey;
   const revalidator = useRevalidator();
   const [unlocked, setUnlocked] = useState(false);
-  const { apiKey, models, enabledModels, verified } = draft;
+  const { apiKey, enabledModels, verified } = draft;
+  const models = modelChoices(draft);
   const encryptionReady = !!settings.encryption.publicKey;
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,7 +34,7 @@ export function CompatibleProviderSettings({ provider, settings, onOpenGeneral, 
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (action === "verify") {
         const available = new Set((data.models as OpenAIModelEntry[]).map(model => model.id));
-        onChange({ ...draft, models: data.models, enabledModels: enabledModels.filter(id => available.has(id)), verified: true, dirty: true });
+        onChange({ ...draft, models: data.models, enabledModels: enabledModels.filter(id => available.has(id) || draft.manualModels?.includes(id)), verified: true, dirty: true });
         setNotice(ja ? `${data.models.length}モデルを取得しました。画面末尾のSaveで保存します。` : `Found ${data.models.length} models. Save changes with the Save button at the bottom.`);
       } else {
         setUnlocked(false); onChange(createProviderSettingsDrafts({ ...settings, compatibleProviders: { ...settings.compatibleProviders, [provider]: undefined } })[provider]);
@@ -58,7 +60,8 @@ export function CompatibleProviderSettings({ provider, settings, onOpenGeneral, 
         <a href={definition.keyUrl} target="_blank" rel="noreferrer" className="self-center text-blue-600 underline">{ja ? "APIキーを取得" : "Get an API key"}</a>
       </div>
     {!verified && <p className="text-xs text-gray-500">{ja ? "入力したAPIキーとモデル選択は、画面末尾のSaveでまとめて保存します。チャットモデルが未選択でもキーを保存できます。" : "The Save button at the bottom saves your key and model selections together. Chat models are optional."}</p>}
-      {!!models.length && <fieldset className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700">
+      <ManualChatModel provider={provider} ja={ja} busy={busy} draft={draft} onChange={onChange} />
+    {!!models.length && <fieldset className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700">
         <legend className="px-1 text-sm">{ja ? "使用するモデル" : "Enabled models"}</legend>
         <input type="search" aria-label={ja ? "モデルを検索" : "Filter models"} placeholder={ja ? "モデルを検索" : "Filter models"} className={inputClass} value={filter} onChange={event => setFilter(event.target.value)} />
         <div className="max-h-64 space-y-2 overflow-y-auto">{models.filter(model => `${model.id} ${model.name}`.toLowerCase().includes(filter.toLowerCase())).map(model => <label key={model.id} className="flex items-start gap-2 text-sm">

@@ -150,7 +150,7 @@ export function SkillProvider({
     const loaded: LoadedSkill[] = [];
     for (const s of selected) {
       let cached = loadedCacheRef.current.get(s.id);
-      if (!cached) {
+      if (!cached || s.systemPromptFileId) {
         cached = await loadSkill(s);
         loadedCacheRef.current.set(s.id, cached);
       }

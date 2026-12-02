@@ -17,6 +17,7 @@ interface OkfDocument {
 }
 
 export interface OkfBundle {
+  description?: string;
   id: string;
   name: string;
 }
@@ -150,11 +151,14 @@ export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
     const id = dirOf(ref.path);
     let name = id.split("/").pop() || rootBasename(root);
     const cached = await getCachedFile(ref.fileId);
+    let description: string | undefined;
     if (cached?.content) {
-      const title = asString(parseFrontmatter(cached.content).frontmatter.title);
+      const { frontmatter } = parseFrontmatter(cached.content);
+      const title = asString(frontmatter.title);
+      description = asString(frontmatter.description).slice(0, 500);
       if (title) name = title;
     }
-    bundles.push({ id, name });
+    bundles.push({ id, name, ...(description ? { description } : {}) });
   }
   return bundles.sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -223,7 +227,7 @@ export async function readOkfDocument(root: string, bundleId: string, path: stri
   const normalizedRoot = normalizePath(root);
   if (!normalizedRoot) return null;
   const cleanPath = normalizePath(path);
-  if (!cleanPath || isLogFile(cleanPath)) return null;
+  if (cleanPath.split("/").includes("..") || !cleanPath || isLogFile(cleanPath)) return null;
   const fullPath = bundleId ? `${normalizePath(bundleId)}/${cleanPath}` : cleanPath;
   const refs = await listMarkdown(normalizedRoot);
   const ref = refs.find((candidate) => candidate.path === fullPath);

@@ -108,6 +108,8 @@ export interface TranslationStrings {
   "memo.copied": string;
   "memo.copyFailed": string;
   "memo.addToMemo": string;
+  "memo.askAISelection": string;
+  "memo.askAISelectionDraft": string;
   "memo.empty": string;
   "memo.showMore": string;
   "memo.showLess": string;
@@ -518,6 +520,7 @@ export interface TranslationStrings {
   "chat.helpTitle": string;
   "chat.helpDescription": string;
   "chat.askAboutGemihub": string;
+  "chat.forkMessage": string;
   "chat.askAboutGemihubDraft": string;
   "chat.fileSkillTitle": string;
   "chat.fileSkill.markdown": string;
@@ -1646,6 +1649,8 @@ const en: TranslationStrings = {
   "memo.copied": "Copied",
   "memo.copyFailed": "Copy failed",
   "memo.addToMemo": "Add to memo",
+  "memo.askAISelection": "Ask AI",
+  "memo.askAISelectionDraft": "I have a question about this passage.",
   "memo.empty": "No memos yet. Select text in the document and right-click to quote it.",
   "memo.showMore": "Show more",
   "memo.showLess": "Show less",
@@ -2057,6 +2062,7 @@ const en: TranslationStrings = {
   "chat.helpTitle": "kiokuflow help",
   "chat.helpDescription": "Enable the kiokuflow OKF help bundle (if installed) and ask about features, settings, workflows, search, and dashboards.",
   "chat.askAboutGemihub": "Ask about kiokuflow",
+  "chat.forkMessage": "Edit in a new chat",
   "chat.askAboutGemihubDraft": "How do I use kiokuflow?",
   "chat.fileSkillTitle": "Editing {file}",
   "chat.fileSkill.markdown": "Turn on the {skill} skill when you ask for edits, so frontmatter, callouts, Mermaid diagrams, tables and links keep valid kiokuflow Markdown syntax.",
@@ -3186,6 +3192,8 @@ const ja: TranslationStrings = {
   "memo.copied": "コピーしました",
   "memo.copyFailed": "コピーできませんでした",
   "memo.addToMemo": "メモに追加",
+  "memo.askAISelection": "AIに相談",
+  "memo.askAISelectionDraft": "この箇所について質問します。",
   "memo.empty": "メモはまだありません。本文を選択して右クリックすると引用できます。",
   "memo.showMore": "続きを表示",
   "memo.showLess": "折りたたむ",
@@ -3597,6 +3605,7 @@ const ja: TranslationStrings = {
   "chat.helpTitle": "kiokuflowのヘルプ",
   "chat.helpDescription": "kiokuflow OKFヘルプバンドル（導入済みの場合）を有効にして、機能・設定・ワークフロー・検索・ダッシュボードについて質問できます。",
   "chat.askAboutGemihub": "kiokuflowについて質問する",
+  "chat.forkMessage": "新しいチャットで編集",
   "chat.askAboutGemihubDraft": "kiokuflowの使い方を教えて",
   "chat.fileSkillTitle": "{file} を編集するとき",
   "chat.fileSkill.markdown": "編集を頼むときは「{skill}」スキルを有効にすると、フロントマター・コールアウト・Mermaid図・表・リンクなど kiokuflow の Markdown 記法に沿って編集できます。",

@@ -95,7 +95,7 @@ export class OpenAILiveSession {
     this.callbacks.onTranscript([...this.transcripts.values()]);
   }
 
-  async start(options: LiveOptions) {
+  async start({ microphoneId, ...options }: LiveOptions) {
     this.stop();
     const generation = this.generation;
     this.active = true;
@@ -110,7 +110,7 @@ export class OpenAILiveSession {
       if (!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection === "undefined") {
         throw new Error("Live requires a browser with microphone access over HTTPS or localhost.");
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true }, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(microphoneId ? { deviceId: { exact: microphoneId } } : {}), echoCancellation: true, noiseSuppression: true }, video: false });
       if (!isCurrent()) { stream.getTracks().forEach((track) => track.stop()); return; }
       this.stream = stream;
       const peer = new RTCPeerConnection(); this.peer = peer;

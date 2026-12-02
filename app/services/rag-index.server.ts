@@ -1,3 +1,4 @@
+import { ragHtmlText } from "./rag-html.server";
 import { extractOfficeText } from "./office-text";
 export { extractOfficeText } from "./office-text";
 import { resolveRerankConfig, searchAndRerankRag, type RerankMetadata } from "./rag-rerank.server";
@@ -63,8 +64,10 @@ export function ragIndexId(rootFolderId: string, name: string, setting: Partial<
   const chunkOverlap = Math.max(0, Math.min(chunkSize - 1, setting.chunkOverlap ?? 150));
   return encode({ owner: hash(rootFolderId), index: hash(`${name}\0${JSON.stringify({ ...config, chunkSize, chunkOverlap })}`), ...config, chunkSize, chunkOverlap, ...(isLocalRuntime() ? { backend: "local" as const } : {}) });
 }
-export async function calculateChecksum(content: string | Uint8Array | ArrayBuffer): Promise<string> {
-  return createHash("sha256").update(typeof content === "string" ? content : Buffer.from(content instanceof Uint8Array ? content : new Uint8Array(content))).digest("hex");
+export async function calculateChecksum(content: string | Uint8Array | ArrayBuffer, path = ""): Promise<string> {
+  const digest = createHash("sha256");
+  if (/\.html?$/i.test(path)) digest.update("html-text-v2\0");
+  return digest.update(typeof content === "string" ? content : Buffer.from(content instanceof Uint8Array ? content : new Uint8Array(content))).digest("hex");
 }
 export function isPrivateRagPath(path: string, secretFolder = "Secrets"): boolean {
   secretFolder = secretFolder.trim().replace(/^\/+|\/+$/g, "") || "Secrets";
@@ -74,6 +77,12 @@ export function isPrivateRagPath(path: string, secretFolder = "Secrets"): boolea
     || /\.encrypted$/i.test(name)
     || name === secretFolder || name.startsWith(`${secretFolder}/`);
 }
+const MAX_CHUNKS_PER_FILE = 400;
+
+function checkChunkLimit(count: number) {
+  if (count > MAX_CHUNKS_PER_FILE) throw new Error("RAG file has too many chunks. Increase chunk size or reduce overlap.");
+}
+
 export function splitRagText(text: string, size: number, overlap: number): string[] {
   if (!text.trim()) return [];
   size = Math.max(100, Math.min(5000, Math.trunc(size) || 1500));
@@ -84,7 +93,7 @@ export function splitRagText(text: string, size: number, overlap: number): strin
     while (new TextEncoder().encode(text.slice(position, end)).byteLength > 7000) end = position + Math.floor((end - position) / 2);
     if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--;
     result.push(text.slice(position, end));
-    if (result.length > 400) throw new Error("RAG file has too many chunks. Increase chunk size or reduce overlap.");
+    checkChunkLimit(result.length);
     if (end >= text.length) break;
     position = end - Math.min(overlap, end - position - 1);
   }
@@ -103,6 +112,7 @@ async function prepare(path: string, bytes: Uint8Array, handle: IndexHandle): Pr
     text = pdf.pages.map((page) => `[Page ${page.number}]\n${page.text}`).join("\n\n");
     if (!pdf.pages.some((page) => page.text.trim())) {
       if (handle.provider === "openai" || handle.model === "gemini-embedding-001") throw new Error("This PDF has no text layer. Choose Gemini Embedding 2 for scanned PDFs.");
+      checkChunkLimit(Math.ceil(pdf.pages.length / 6));
       const book = await PDFDocument.load(bytes);
       const chunks: { text: string; input: RagEmbeddingInput }[] = [];
       for (let page = 0; page < book.getPageCount(); page += 6) {
@@ -113,22 +123,27 @@ async function prepare(path: string, bytes: Uint8Array, handle: IndexHandle): Pr
       }
       return chunks;
     }
-  } else text = extractOfficeText(path, bytes) ?? new TextDecoder().decode(bytes);
+  } else if (/\.html?$/i.test(path)) text = ragHtmlText(new TextDecoder().decode(bytes));
+  else text = extractOfficeText(path, bytes) ?? new TextDecoder().decode(bytes);
   return splitRagText(text, handle.chunkSize, handle.chunkOverlap).map((text) => ({ text, input: text }));
 }
 const indexOps = { assertRagAccess, embedRagInputs, getFirestore };
 // Firestore caps a commit at 500 writes and 10 MiB; stay well below both.
 const MAX_BATCH_OPS = 400;
 const MAX_BATCH_BYTES = 4 * 1024 * 1024;
-export async function registerSingleFile(apiKey: string, storeName: string, fileName: string, content: string | Uint8Array | ArrayBuffer, _existingFileId: string | null, options: Options = {}, ops = indexOps): Promise<{ checksum: string; fileId: string }> {
+export async function registerSingleFile(apiKey: string, storeName: string, fileName: string, content: string | Uint8Array | ArrayBuffer, _existingFileId: string | null, options: Options = {}, ops = indexOps): Promise<{ checksum: string; fileId: string; empty?: boolean }> {
   const handle = parse(storeName, options.rootFolderId);
   await ops.assertRagAccess(options.rootFolderId!);
   if (isPrivateRagPath(fileName, options.secretManagerFolder) || !isRagEligible(fileName)) throw new Error("File is not eligible for RAG");
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content instanceof Uint8Array ? content : new Uint8Array(content);
   if (bytes.byteLength > 20 * 1024 * 1024) throw new Error("RAG file exceeds 20 MB");
-  const checksum = await calculateChecksum(bytes);
+  const checksum = await calculateChecksum(bytes, fileName);
   const chunks = await prepare(fileName, bytes, handle);
-  if (!chunks.length || chunks.length > 400) throw new Error("RAG file is empty or has too many chunks (maximum 400)");
+  checkChunkLimit(chunks.length);
+  if (!chunks.length) {
+    await deleteChunksByDocPath(ORG_ID, handle.owner, handle.index, fileName);
+    return { checksum, fileId: `${storeName}/doc/${Buffer.from(fileName).toString("base64url")}`, empty: true };
+  }
   const vectors = await ops.embedRagInputs(chunks.map((chunk) => chunk.input), { apiKey, provider: handle.provider, model: handle.model, signal: options.signal });
   options.signal?.throwIfAborted();
   if (isLocalRuntime()) {
@@ -205,8 +220,8 @@ export async function smartSync(apiKey: string, accessToken: string, setting: Ra
     options.signal?.throwIfAborted();
     try {
       const bytes = await readFileBytes(accessToken, file.id);
-      const checksum = await calculateChecksum(bytes);
-      if (setting.files[file.name]?.checksum === checksum && setting.files[file.name]?.status === "registered" && (!localFiles || localFiles.get(file.name) === checksum)) { result.skipped.push(file.name); onProgress?.(++count, current.length, file.name, "skip"); continue; }
+      const checksum = await calculateChecksum(bytes, file.name);
+      if (setting.files[file.name]?.checksum === checksum && setting.files[file.name]?.status === "registered" && (!localFiles || localFiles.get(file.name) === checksum || (setting.files[file.name]?.empty && !localFiles.has(file.name)))) { result.skipped.push(file.name); onProgress?.(++count, current.length, file.name, "skip"); continue; }
       const registered = await registerSingleFile(apiKey, setting.storeName!, file.name, bytes, null, { ...options, rootFolderId, secretManagerFolder: settings.secretManagerFolder });
       result.newFiles[file.name] = { ...registered, uploadedAt: Date.now(), status: "registered" };
       result.uploaded.push(file.name); onProgress?.(++count, current.length, file.name, "upload");
@@ -257,7 +272,7 @@ export async function retrievePersonalRag(tokens: Pick<SessionTokens, "rootFolde
     const setting = Object.values(settings.ragSettings).find((setting) => setting.storeId === id || setting.storeName === id);
     if (!setting || !isCurrentRagIndex(setting, tokens.rootFolderId)) throw new Error("RAG setting changed or uses legacy File Search. Re-index it in Settings.");
     const handle = parse(id, tokens.rootFolderId);
-    if (isLocalRuntime() && Object.values(setting.files).some(file => file.status === "registered") && !(await listLocalRagFiles({ orgId: ORG_ID, projectId: handle.owner, settingName: handle.index })).length) throw new Error("This server has no local RAG data for the selected index. Sync it again in Settings.");
+    if (isLocalRuntime() && Object.values(setting.files).some(file => file.status === "registered" && !file.empty) && !(await listLocalRagFiles({ orgId: ORG_ID, projectId: handle.owner, settingName: handle.index })).length) throw new Error("This server has no local RAG data for the selected index. Sync it again in Settings.");
     const apiKey = handle.provider === "openai" ? tokens.openaiApiKey : tokens.geminiApiKey;
     if (!apiKey) throw new Error(`Unlock the ${handle.provider} API key to search this RAG index.`);
     const provider = overrides.jevFilter === false ? "off" : overrides.rerankProvider ?? resolveRerankProvider(setting);

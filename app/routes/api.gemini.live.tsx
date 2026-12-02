@@ -6,7 +6,10 @@ import { GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES, geminiLiveSetup } from "~/servi
 
 const schema = z.object({
   model: z.enum(GEMINI_LIVE_MODELS), voice: z.enum(GEMINI_LIVE_VOICES),
+  webSearch: z.boolean().optional(),
+  thinkingLevel: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
   instructions: z.string().max(100_000), language: z.enum(["ja", "en"]),
+  writeAccess: z.boolean().optional(),
   fileAccess: z.boolean().optional(), ragEnabled: z.boolean().optional(),
 });
 const headers = { "Cache-Control": "no-store" };

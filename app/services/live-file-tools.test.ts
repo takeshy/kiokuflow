@@ -5,6 +5,7 @@ import { zipSync, strToU8 } from "fflate";
 import { createLiveFileToolRunner, isLivePrivatePath, type LiveFileContext } from "./live-file-tools";
 import { LiveToolDispatcher, liveToolDefinitions } from "./live-tool-definitions";
 import { setCachedFile, setCachedRemoteMeta } from "./indexeddb-cache";
+import { registerMarkdownDraft } from "./open-markdown-drafts";
 import { DEFAULT_RAG_SETTING } from "~/types/settings";
 
 async function fixture() {
@@ -83,4 +84,56 @@ test("Live tool timeout returns an error for the model instead of leaving a bloc
   const pending = dispatcher.run({ id: "slow", name: "read_current_file", args: {} });
   t.mock.timers.tick(30_000);
   assert.match(JSON.stringify(await pending), /timed out/); assert.equal(dispatcher.isCancelled("slow"), false);
+});
+
+test("Live note writing is opt-in, rejects dirty editors and creates a local edit without overwriting", async t => {
+  const { context } = await fixture();
+  t.mock.method(globalThis, "fetch", async () => Response.json({ file: null }));
+  const signal = new AbortController().signal;
+  const run = createLiveFileToolRunner(() => context, undefined, true);
+  const write = (name: string, path: string, content: string) => run({ id: name, name, args: { path, content } }, signal);
+  const read = createLiveFileToolRunner(() => context);
+  await assert.rejects(read({ id: "1", name: "create_note", args: {} }, signal), /disabled/);
+  assert.deepEqual(liveToolDefinitions({ ragEnabled: true }).map(t => t.name), ["search_rag"]);
+  assert.deepEqual(liveToolDefinitions({ writeAccess: true }).map(t => t.name), ["create_note", "append_to_note"]);
+  await assert.rejects(write("append_to_note", "notes/draft.md", "new"), /Save the open note/);
+  await assert.rejects(write("create_note", "Secrets/new.md", "new"), /visible/);
+  await assert.rejects(write("create_note", "notes/../new.md", "new"), /relative/);
+  await assert.rejects(write("create_note", "trash/new.md", "new"), /visible/);
+  context.files = context.files.filter(file => file.id !== "remote");
+  await assert.rejects(write("append_to_note", "notes/remote.md", "hidden"), /Note not found/);
+  await assert.rejects(write("create_note", "notes/remote.md", "collision"), /already exists/);
+  const closeWidget = registerMarkdownDraft("memo", saved => saved === "unsaved widget edit");
+  try {
+    await assert.rejects(write("append_to_note", "notes/memo.md", "voice"), /Save the open note/);
+  } finally {
+    closeWidget();
+  }
+  const creates = await Promise.allSettled([write("create_note", "notes/live", "original"), write("create_note", "notes/live", "duplicate")]);
+  assert.equal(creates.filter(result => result.status === "fulfilled").length, 1);
+  const { getCachedFile, getEditHistoryForFile } = await import("./indexeddb-cache");
+  const fileId = "new:notes/live.md";
+  const first = (await getCachedFile(fileId))!.content;
+  context.files.push({ id: fileId, name: "live.md", path: "notes/live.md" });
+  await write("append_to_note", "notes/live.md", "next");
+  assert.equal((await getCachedFile(fileId))!.content, first + "\nnext");
+  assert.ok((await getEditHistoryForFile(fileId))?.diffs.length);
+  context.rootFolderId = "another-root";
+  await assert.rejects(write("append_to_note", "notes/live.md", "wrong root"), /Workspace changed/);
+});
+
+test("a new widget edit during the IndexedDB commit cancels the append", async () => {
+  const { context } = await fixture();
+  const { getCachedFile } = await import("./indexeddb-cache");
+  const initial = (await getCachedFile("memo"))!.content;
+  let checks = 0;
+  const close = registerMarkdownDraft("memo", () => ++checks === 1);
+  try {
+    const run = createLiveFileToolRunner(() => context, undefined, true);
+    await assert.rejects(run({ id: "late", name: "append_to_note",
+      args: { path: "notes/memo.md", content: "voice" } }, new AbortController().signal), /Save the open note/);
+    assert.equal((await getCachedFile("memo"))!.content, initial);
+  } finally {
+    close();
+  }
 });

@@ -207,6 +207,7 @@ function GfmMarkdownPreview({
   onWikiLinkClick,
   onMissingWikiLinkClick,
   openLinksInNewTab = false,
+  scrollTables = false,
 }: {
   content: string;
   fileList?: FileListItem[];
@@ -214,6 +215,7 @@ function GfmMarkdownPreview({
   onWikiLinkClick?: (fileId: string, fileName: string, heading?: string) => void;
   onMissingWikiLinkClick?: (target: string) => void;
   openLinksInNewTab?: boolean;
+  scrollTables?: boolean;
 }) {
   const { t } = useI18n();
   const processedContent = useMemo(() => (
@@ -225,6 +227,7 @@ function GfmMarkdownPreview({
       remarkPlugins={[remarkGfm, remarkCallouts]}
       rehypePlugins={[rehypeHighlight]}
       components={{
+        ...(scrollTables && { table: ({ children }) => <div className="max-w-full overflow-x-auto"><table>{children}</table></div> }),
         img({ src, ...props }) {
           if (typeof src === "string" && src.startsWith("__embed__") && fileList) {
             const spec = decodeURIComponent(src.slice("__embed__".length));

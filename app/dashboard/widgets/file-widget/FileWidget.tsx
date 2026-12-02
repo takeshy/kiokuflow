@@ -326,6 +326,7 @@ export default function FileWidget({
             saveToCache={saveToCache}
             hideHeader={!showHeader}
             hideProperties={!showProperties}
+            scrollTables
             hideToolbarActions
             initialMode={sessionMode}
             onModeChange={(m) => {

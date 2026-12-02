@@ -18,7 +18,8 @@ import { I18nProvider, useI18n } from "~/i18n/context";
 import { useApplySettings } from "~/hooks/useApplySettings";
 import { invalidateIndexCache, registerIndexCacheInvalidator } from "~/utils/index-cache";
 import { getCachedLoaderDataInMemory, registerLoaderDataReader } from "~/services/loader-data-memory";
-import { EditorContextProvider, useEditorContext } from "~/contexts/EditorContext";
+import type { ChatInputHandle } from "~/components/chat/ChatInput";
+import { AskAboutSelectionContext, EditorContextProvider, useEditorContext } from "~/contexts/EditorContext";
 import { setCachedFile, getCachedLoaderData, setCachedLoaderData, getLocalSyncMeta, setLocalSyncMeta, getAllCachedFiles, clearAllCache } from "~/services/indexeddb-cache";
 import { PluginProvider } from "~/contexts/PluginContext";
 import { usePlugins } from "~/contexts/plugin-context";
@@ -978,6 +979,15 @@ function IDEContent({
   // Mobile view state: which panel is shown full-screen
   const [mobileView, setMobileView] = useState<MobileView>("editor");
 
+  const sidebarRef = useRef<{ expand: () => void }>(null);
+  const composerRef = useRef<ChatInputHandle>(null);
+  const askAboutSelection = useCallback((draft: string) => {
+    setRightPanel("chat");
+    if (isMobile) setMobileView("chat");
+    sidebarRef.current?.expand();
+    composerRef.current?.setDraft(previous => previous ? `${previous}\n\n${draft}` : draft);
+  }, [isMobile, setRightPanel]);
+
   // Map mobileView to panel index: files=0, editor=1, chat/workflow/plugin=2
   const mobileViewToIndex = useCallback((view: MobileView): number => {
     if (view === "files") return 0;
@@ -1326,16 +1336,18 @@ function IDEContent({
               {fileNavigation}
             </div>
           )}
-          <MainViewer
-            fileNavigation={fileNavigation}
-            fileId={activeFileId}
-            fileName={activeFileName}
-            fileMimeType={activeFileMimeType}
-            settings={settings}
-            refreshKey={workflowVersion}
-            onFileSelect={handleImageFileSelect}
-            onImageChange={handleImageUpload}
-          />
+          <AskAboutSelectionContext.Provider value={askAboutSelection}>
+            <MainViewer
+              fileNavigation={fileNavigation}
+              fileId={activeFileId}
+              fileName={activeFileName}
+              fileMimeType={activeFileMimeType}
+              settings={settings}
+              refreshKey={workflowVersion}
+              onFileSelect={handleImageFileSelect}
+              onImageChange={handleImageUpload}
+            />
+          </AskAboutSelectionContext.Provider>
         </div>
       )}
     </PanelErrorBoundary>
@@ -1353,6 +1365,7 @@ function IDEContent({
       {/* ChatPanel is always mounted so streaming state survives tab switches */}
       <div className={`h-full flex flex-col ${rightPanel === "chat" && !activePluginSidebarView ? "" : "hidden"}`}>
         <ChatPanel
+          composerRef={composerRef}
           activeFile={activeFileId ? { id: activeFileId, name: activeFileName || activeFileId } : null}
           settings={settings}
           rootFolderId={rootFolderId}
@@ -1677,7 +1690,7 @@ function IDEContent({
           </div>
 
           {/* Right sidebar - Chat / Workflow props / Plugin views */}
-          <RightSidebar>
+          <RightSidebar ref={sidebarRef}>
             {rightPanelContent}
           </RightSidebar>
         </div>

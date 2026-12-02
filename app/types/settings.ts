@@ -350,6 +350,7 @@ export function isOpenAIChatModel(model: string): boolean {
 
 export interface OpenAIModelEntry { id: string; name: string; created?: number; ownedBy?: string }
 export interface OpenAISettingsConfig {
+  manualModels?: string[];
   encryptedApiKey: string;
   salt: string;
   availableModels?: OpenAIModelEntry[];
@@ -368,6 +369,7 @@ export function getConfiguredOpenAIModels(config?: OpenAISettingsConfig): ModelI
 
 export type CompatibleProvider = "openrouter" | "opencodego";
 export interface CompatibleProviderSettings {
+  manualModels?: string[];
   encryptedApiKey: string;
   salt: string;
   availableModels: { id: string; name: string }[];
@@ -627,6 +629,7 @@ export interface RagSetting {
 }
 
 export interface RagFileInfo {
+  empty?: boolean;
   checksum: string;
   uploadedAt: number;
   fileId: string | null;
@@ -797,6 +800,8 @@ export interface UserSettings {
   compatibleProviders?: Partial<Record<CompatibleProvider, CompatibleProviderSettings>>;
   shortcutKeys: ShortcutKeyBinding[];
   showManagementFolders: boolean;
+  chatHistoryLimit?: number | null;
+  chatRouting?: "off" | "gemini" | "jev";
   maxSavedChatHistories: number;
   manualChatSaveFolder: string;
   /**

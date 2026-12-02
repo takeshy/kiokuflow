@@ -1,3 +1,4 @@
+import { ragHtmlText } from "./rag-html.server";
 import { assertRagAccess } from "./rag-access.server";
 /**
  * RAG sync service — enterprise Firestore RAG.
@@ -28,7 +29,7 @@ const PDF_CHUNK_MAX_PAGES = 6;
 
 const ELIGIBLE_EXTENSIONS = new Set([
   // Text
-  ".md", ".txt", ".csv", ".tsv", ".json", ".xml", ".html", ".yaml", ".yml",
+  ".md", ".txt", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".yaml", ".yml",
   // Code
   ".js", ".ts", ".jsx", ".tsx", ".py", ".java", ".rb", ".go", ".rs",
   ".c", ".cpp", ".h", ".cs", ".php", ".dart", ".sql", ".sh",
@@ -248,7 +249,9 @@ async function prepareChunksForObject(params: {
     ];
   }
 
-  const text = new TextDecoder("utf-8").decode(params.bytes);
+  const source = new TextDecoder("utf-8").decode(params.bytes);
+  const text = /\.html?$/i.test(params.path) ? ragHtmlText(source) : source;
+  if (!text.trim()) return [];
   return chunkText(text, params.chunkSize, params.chunkOverlap).map((chunk) => ({
     text: chunk,
     input: chunk,
@@ -362,6 +365,7 @@ export async function smartSyncRag(
             chunkOverlap: options.chunkOverlap,
           });
           if (chunks.length === 0) {
+            if (syncedPaths.has(obj.path)) await deleteChunksByDocPath(ctx.orgId, ctx.projectId, options.settingName, obj.path);
             result.skipped++;
             return;
           }
@@ -479,7 +483,10 @@ export async function syncSingleFileToRag(
       bytes,
       contentType: object.contentType,
     });
-    if (chunks.length === 0) return { chunks: 0 };
+    if (chunks.length === 0) {
+      await deleteChunksByDocPath(ctx.orgId, ctx.projectId, settingName, relativePath);
+      return { chunks: 0 };
+    }
 
     const embeddings = await generateEmbeddings(
       chunks.map((chunk) => chunk.input),

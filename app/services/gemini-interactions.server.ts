@@ -159,7 +159,7 @@ function buildSingleMessageContent(msg: Message): Interactions.Content[] {
       default:
         if (attachment.data) {
           try {
-            const decoded = atob(attachment.data);
+            const decoded = Buffer.from(attachment.data, "base64").toString("utf8");
             contents.push({ type: "text" as const, text: `[File: ${attachment.name}]\n${decoded}` } as Interactions.Content);
           } catch {
             contents.push({ type: "text" as const, text: `[File: ${attachment.name}]` } as Interactions.Content);
@@ -254,29 +254,15 @@ export function buildInteractionInput(
     } as Interactions.Step];
   }
 
-  const lines: string[] = [];
-  for (const msg of historyMessages) {
-    lines.push(buildHistoryMessageText(msg));
+  const contents: Interactions.Content[] = [{ type: "text", text: "[Previous conversation]\n" }];
+  for (const message of historyMessages) {
+    contents.push({ type: "text", text: buildHistoryMessageText(message) + "\n" });
+    if (message.attachments?.length) {
+      contents.push(...buildSingleMessageContent({ ...message, content: "" }));
+    }
   }
-  const historyText = "[Previous conversation]\n" + lines.join("\n\n") + "\n\n[Current message]\n";
-
-  // Text-only last message — merge into single text content
-  if (!lastMessage.attachments || lastMessage.attachments.length === 0) {
-    return [{
-      type: "user_input" as const,
-      content: [{ type: "text" as const, text: historyText + (lastMessage.content || "") } as Interactions.Content],
-    } as Interactions.Step];
-  }
-
-  // Multimodal: history as text prefix, then attachments
-  const contents: Interactions.Content[] = [
-    { type: "text" as const, text: historyText } as Interactions.Content,
-    ...buildSingleMessageContent(lastMessage),
-  ];
-  return [{
-    type: "user_input" as const,
-    content: contents,
-  } as Interactions.Step];
+  contents.push({ type: "text", text: "\n[Current message]\n" }, ...buildSingleMessageContent(lastMessage));
+  return [{ type: "user_input", content: contents } as Interactions.Step];
 }
 
 // ---------------------------------------------------------------------------

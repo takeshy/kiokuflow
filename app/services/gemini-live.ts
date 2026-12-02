@@ -11,6 +11,7 @@ interface GeminiLiveMessage {
     interrupted?: boolean;
     turnComplete?: boolean;
     interactionStatus?: string;
+    groundingMetadata?: { searchEntryPoint?: { renderedContent?: unknown } };
     inputTranscription?: { text?: string; finished?: boolean };
     outputTranscription?: { text?: string; finished?: boolean };
     modelTurn?: { parts?: { inlineData?: { data?: string; mimeType?: string } }[] };
@@ -165,6 +166,8 @@ export class GeminiLiveSession implements LiveSession {
     const content = message.serverContent;
     if (!content) return;
     if (content.interrupted) this.clearPlayback();
+    const suggestions = content.groundingMetadata?.searchEntryPoint?.renderedContent;
+    if (typeof suggestions === "string" && suggestions.trim()) this.callbacks.onSearchSuggestions?.(suggestions);
     this.transcribe(content);
     for (const part of content.modelTurn?.parts || []) {
       if (part.inlineData?.data && part.inlineData.mimeType?.startsWith("audio/pcm")) this.playAudio(part.inlineData.data, part.inlineData.mimeType);
@@ -191,7 +194,7 @@ export class GeminiLiveSession implements LiveSession {
     source.start(start); this.playAt = start + buffer.duration;
   }
 
-  async start(options: LiveOptions) {
+  async start({ microphoneId, ...options }: LiveOptions) {
     this.stop();
     const generation = this.generation;
     const current = () => this.active && this.generation === generation;
@@ -220,7 +223,7 @@ export class GeminiLiveSession implements LiveSession {
       if (!current()) return;
       if (!response.ok) throw new Error(body.error || `Gemini Live HTTP ${response.status}`);
       if (!body.token?.startsWith("auth_tokens/")) throw new Error("Invalid Gemini Live token");
-      const microphone = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 }, video: false });
+      const microphone = await navigator.mediaDevices.getUserMedia({ audio: { ...(microphoneId ? { deviceId: { exact: microphoneId } } : {}), echoCancellation: true, noiseSuppression: true, channelCount: 1 }, video: false });
       if (!current()) { microphone.getTracks().forEach(track => track.stop()); return; }
       this.microphone = microphone;
       await context.audioWorklet.addModule("/audio/gemini-live-recorder.js");

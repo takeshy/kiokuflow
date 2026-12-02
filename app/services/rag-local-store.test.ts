@@ -151,3 +151,41 @@ test("local RAG registers and searches through real personal retrieval with no F
   await deleteStore(id, "root");
   await assert.rejects(retrievePersonalRag({ rootFolderId: "root", accessToken: "synthetic", geminiApiKey: "synthetic" }, [id], "Launch deadline", 5), /no local RAG data/);
 });
+
+test("HTML indexing embeds visible text and removes stale chunks for an empty page", async t => {
+  await fixture(t);
+  const rootFolderId = "html-root", name = "page.HTM";
+  const storeName = ragIndexId(rootFolderId, "notes", DEFAULT_RAG_SETTING);
+  const source = "<head><title>hidden</title></head><p>North &amp; <b>South</b></p><script>hidden</script><div>East</div><section hidden><p>hidden text</p></section><style>hidden</style>";
+  const inputs: unknown[] = [];
+  const ops = {
+    assertRagAccess: async () => {},
+    embedRagInputs: async (items: unknown[]) => { inputs.push(...items); return items.map(() => [1, 0]); },
+    getFirestore: () => { throw new Error("Expected local storage"); },
+  };
+  const registered = await registerSingleFile("synthetic", storeName, name, source, null, { rootFolderId }, ops);
+  assert.match(String(inputs[0]), /North & South\s+East/);
+  assert.doesNotMatch(String(inputs[0]), /hidden|<b>/);
+  assert.notEqual(registered.checksum, await calculateChecksum(source));
+  const handle = JSON.parse(Buffer.from(storeName.slice("ragv1:".length), "base64url").toString());
+  const indexScope = { orgId: "personal-rag-v1", projectId: handle.owner, settingName: handle.index };
+  assert.equal((await listLocalRagTextChunks(indexScope)).length, 1);
+  const empty = await registerSingleFile("synthetic", storeName, name, "<div hidden><p>North &amp; South</p>East</div>", null, { rootFolderId }, ops);
+  assert.equal(empty.empty, true);
+  assert.deepEqual(await listLocalRagTextChunks(indexScope), []);
+  assert.equal(inputs.length, 1);
+});
+
+test("a scanned PDF that exceeds 400 six-page chunks is rejected before embedding", async t => {
+  await fixture(t);
+  const { PDFDocument } = await import("pdf-lib");
+  const pdf = await PDFDocument.create();
+  for (let i = 0; i < 2401; i++) pdf.addPage();
+  const rootFolderId = "scan-root";
+  const index = ragIndexId(rootFolderId, "scans", DEFAULT_RAG_SETTING);
+  const embed = t.mock.fn(async () => []);
+  await assert.rejects(registerSingleFile("", index, "scan.pdf", await pdf.save(), null, { rootFolderId }, {
+    assertRagAccess: async () => {}, embedRagInputs: embed, getFirestore: () => assert.fail("Unexpected database write"),
+  }), /too many chunks/);
+  assert.equal(embed.mock.callCount(), 0);
+});

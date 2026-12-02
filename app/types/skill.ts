@@ -10,6 +10,7 @@ export interface SkillMetadata {
   id: string;
   folderId: string;
   skillMdFileId: string;
+  systemPromptFileId?: string;
   name: string;
   description: string;
   workflows: SkillWorkflowRef[];
@@ -17,5 +18,6 @@ export interface SkillMetadata {
 
 export interface LoadedSkill extends SkillMetadata {
   instructions: string;
+  systemPrompt?: string;
   references: string[];
 }

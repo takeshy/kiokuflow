@@ -1,3 +1,4 @@
+import { isManualChatModelId } from "./provider-settings-drafts";
 import { z } from "zod";
 import type { UserSettings } from "~/types/settings";
 import type { SessionTokens } from "./session.server";
@@ -6,7 +7,7 @@ import { compatibleSessionId, discoverCompatibleModels } from "./compatible-prov
 import { encryptApiKeyWithPublicKey } from "./api-key-crypto";
 import { jevDecide } from "./jev-rag.server";
 
-const draft = z.object({ apiKey: z.string().max(1024).refine(value => !/[\r\n]/.test(value)), enabledModels: z.array(z.string().min(1).max(256)).max(500), useOpenRouter: z.boolean().optional() });
+const draft = z.object({ manualModels: z.array(z.string().max(256)).max(500).optional(), apiKey: z.string().max(1024).refine(value => !/[\r\n]/.test(value)), enabledModels: z.array(z.string().min(1).max(256)).max(500), useOpenRouter: z.boolean().optional() });
 const schema = z.object({ openai: draft.optional(), openrouter: draft.optional(), opencodego: draft.optional(), jev: draft.optional() }).strict();
 
 /** Prepare all providers before any write: one failed check must not partially save the form. */
@@ -33,11 +34,13 @@ export async function prepareProviderSettingsSave(settings: UserSettings, tokens
       const value = parsed.data.openai;
       const key = requireKey(value.apiKey || keys.openaiApiKey, "OpenAI");
       const models = await discoverOpenAIModels(key, boundedSignal);
-      const available = new Set(models.map(model => model.id));
+      const manualModels = [...new Set(value.manualModels ?? [])];
+      if (manualModels.some(id => !isManualChatModelId("openai", id))) throw new Error("Invalid manual chat model ID.");
+      const available = new Set([...models.map(model => model.id), ...manualModels]);
       const enabledModels = [...new Set(value.enabledModels)];
       if (enabledModels.some(id => !available.has(id))) throw new Error("OpenAI: 選択モデルが利用できません。一覧を再取得してください。 / Refresh the model catalogue.");
       const encrypted = value.apiKey || !settings.openai ? await encrypt(key) : settings.openai;
-      next.openai = { ...encrypted, availableModels: models, enabledModels };
+      next.openai = { ...encrypted, manualModels, availableModels: models, enabledModels };
       keys.openaiApiKey = key;
     }
     // Prepare Router before Jev so both connections can be configured in one Save.
@@ -45,12 +48,14 @@ export async function prepareProviderSettingsSave(settings: UserSettings, tokens
       const value = parsed.data[provider]; if (!value) continue;
       const key = requireKey(value.apiKey || keys.compatibleApiKeys[provider], provider);
       const models = await discoverCompatibleModels(provider, key, compatibleSessionId(tokens.rootFolderId, "settings-save"), boundedSignal);
-      const available = new Set(models.map(model => model.id));
+      const manualModels = [...new Set(value.manualModels ?? [])];
+      if (manualModels.some(id => !isManualChatModelId(provider, id))) throw new Error("Invalid manual chat model ID.");
+      const available = new Set([...models.map(model => model.id), ...manualModels]);
       const enabledModels = [...new Set(value.enabledModels)];
       if (enabledModels.some(id => !available.has(id))) throw new Error(`${provider}: 選択モデルが利用できません。一覧を再取得してください。 / Refresh the model catalogue.`);
       const previous = settings.compatibleProviders?.[provider];
       const encrypted = value.apiKey || !previous ? await encrypt(key) : previous;
-      next.compatibleProviders[provider] = { ...encrypted, availableModels: models, enabledModels };
+      next.compatibleProviders[provider] = { ...encrypted, manualModels, availableModels: models, enabledModels };
       keys.compatibleApiKeys[provider] = key;
     }
     if (parsed.data.jev) {

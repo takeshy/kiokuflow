@@ -5,8 +5,10 @@
 // the host component supplies the document refs and renders the returned
 // pieces around its content.
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
-import { ChevronsRight, Copy, SquarePen } from "lucide-react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject, type MouseEvent as ReactMouseEvent, type TouchEvent as ReactTouchEvent } from "react";
+import { AskAboutSelectionContext } from "~/contexts/EditorContext";
+import { formatSelectionQuote } from "~/components/chat/selection-quote";
+import { Bot, ChevronsRight, Copy, SquarePen } from "lucide-react";
 import { useI18n } from "~/i18n/context";
 import { ContextMenu } from "~/components/ide/ContextMenu";
 import type { MdEditMode } from "~/components/ide/editors/MarkdownFileEditor";
@@ -157,6 +159,7 @@ export function useDocumentMemo({
   frameLoadTick = 0,
 }: UseDocumentMemoOptions): DocumentMemoApi {
   const { t } = useI18n();
+  const askAboutSelection = useContext(AskAboutSelectionContext);
   const memoConfigured = Boolean(drivePath);
   const memoPanelVisible = panelOpen && !panelCollapsed && wideEnough;
   const memoPath = useMemo(() => (drivePath ? memoPathForDocument(drivePath) : ""), [drivePath]);
@@ -504,7 +507,7 @@ export function useDocumentMemo({
     };
   }, [selectionScopeFor]);
 
-  // Right-clicking a selection opens the Copy / Add-to-memo context menu.
+  // Capture the selection before the context menu takes focus.
   // Returns true when our menu is shown (suppressing the native one).
   const handleSelectionContextMenu = useCallback((clientX: number, clientY: number, win: Window, inFrame: boolean): boolean => {
     const selectionDraft = buildSelectionDraft(win);
@@ -841,6 +844,14 @@ export function useDocumentMemo({
       items={[
         { label: t("memo.copy"), icon: <Copy size={13} />, onClick: () => void copySelection() },
         { label: t("memo.addToMemo"), icon: <SquarePen size={13} />, onClick: adoptDraft },
+        ...(askAboutSelection ? [{
+          label: t("memo.askAISelection"),
+          icon: <Bot size={13} />,
+          onClick: () => {
+            const quote = formatSelectionQuote(drivePath, menu.draft.anchor, menu.draft.quote);
+            askAboutSelection(`${t("memo.askAISelectionDraft")}\n\n${quote}\n\n`);
+          },
+        }] : []),
       ]}
     />
   ) : null;

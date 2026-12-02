@@ -481,6 +481,8 @@ export async function* executeInteractionsChat(
         content: m.content,
         timestamp: m.timestamp,
         attachments: m.attachments,
+        toolCalls: m.toolCalls,
+        toolResults: m.toolResults,
         interactionId: m.interactionId,
       })),
       model,

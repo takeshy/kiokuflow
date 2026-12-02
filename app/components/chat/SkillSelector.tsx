@@ -1,9 +1,14 @@
 import { useState, useRef, useEffect } from "react";
 import { Sparkles, X, Plus } from "lucide-react";
 import { useI18n } from "~/i18n/context";
+import type { McpServerConfig } from "~/types/settings";
 import type { SkillMetadata } from "~/types/skill";
 
 interface SkillSelectorProps {
+  servers?: McpServerConfig[];
+  selectedServers?: string[];
+  onServersChange?: (ids: string[]) => void;
+  serversLocked?: boolean;
   skills: SkillMetadata[];
   activeSkillIds: string[];
   onToggleSkill: (skillId: string) => void;
@@ -21,9 +26,13 @@ export function SkillSelector({
   activeSkillIds,
   onToggleSkill,
   onOpenSkill,
+  servers = [], selectedServers = [], onServersChange, serversLocked,
   disabled,
 }: SkillSelectorProps) {
-  const { t } = useI18n();
+  const { language } = useI18n();
+  const [query, setQuery] = useState("");
+  const filter = query.trim().toLowerCase();
+  const searchLabel = language === "ja" ? "スキル・MCP サーバーを検索" : "Search skills and MCP servers";
   const [open, setOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -41,7 +50,7 @@ export function SkillSelector({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [open]);
 
-  if (skills.length === 0) return null;
+  if (!skills.length && !servers.length) return null;
 
   const activeSkills = skills.filter((s) => activeSkillIds.includes(s.id));
 
@@ -80,16 +89,19 @@ export function SkillSelector({
       <div className="relative inline-flex" ref={dropdownRef}>
         <button
           type="button"
-          onClick={() => setOpen(!open)}
+          onClick={() => { setQuery(""); setOpen(!open); }}
           disabled={disabled}
           className="inline-flex items-center justify-center w-5 h-5 p-0 rounded-full border border-dashed border-gray-400 bg-transparent text-gray-400 cursor-pointer hover:border-gray-600 hover:text-gray-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-gray-300 dark:hover:text-gray-300 disabled:opacity-50 shadow-none"
-          title={t("skills.selector.title")}
+          title={searchLabel} aria-label={searchLabel} aria-expanded={open}
         >
           <Plus size={12} />
         </button>
         {open && (
           <div className="absolute bottom-full left-0 z-10 mb-1 min-w-[200px] max-h-[200px] overflow-y-auto rounded-md border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-800">
-            {skills.map((skill) => {
+            <input type="search" aria-label={searchLabel} placeholder={searchLabel} autoFocus value={query}
+              onChange={event => setQuery(event.target.value)} onKeyDown={event => { if (event.key === "Escape") setOpen(false); }}
+              className="mb-1 w-full rounded border bg-transparent px-1.5 py-1 text-xs" />
+            {skills.filter(skill => (skill.name + " " + skill.description).toLowerCase().includes(filter)).map((skill) => {
               const isActive = activeSkillIds.includes(skill.id);
               return (
                 <label
@@ -113,6 +125,14 @@ export function SkillSelector({
                   </div>
                 </label>
               );
+            })}
+            {onServersChange && servers.filter(server => [server.name, ...server.tools?.map(tool => tool.name) ?? []].join(" ").toLowerCase().includes(filter)).map(server => {
+              const id = server.id || server.name;
+              const checked = selectedServers.includes(id);
+              return <label key={id} className="flex items-start gap-1.5 rounded px-1.5 py-1 text-xs hover:bg-gray-100 dark:hover:bg-gray-700" title={server.tools?.map(tool => tool.name).join(", ")}>
+                <input type="checkbox" checked={checked} disabled={disabled || serversLocked} onChange={() => onServersChange(checked ? selectedServers.filter(item => item !== id) : [...selectedServers, id])} />
+                MCP · {server.name}
+              </label>;
             })}
           </div>
         )}

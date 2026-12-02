@@ -13,6 +13,8 @@ export interface SelectionInfo {
   end: number;
 }
 
+export const AskAboutSelectionContext = createContext<((draft: string) => void) | null>(null);
+
 interface EditorContextValue {
   activeFileId: string | null;
   activeFileContent: string | null;

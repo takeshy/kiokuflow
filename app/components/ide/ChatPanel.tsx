@@ -1,3 +1,5 @@
+import { chooseChatAdditions } from "~/services/chat-routing";
+import { chatContinuation, chatRequestHistory, lastRetainedFileId } from "~/services/chat-request-history";
 import { SHOW_WEBPAGE_BUILDER } from "~/config/feature-visibility";
 import { resolveRagTopK } from "~/services/rag-search-options";
 import { useState, useCallback, useRef, useEffect, useMemo } from "react";
@@ -6,6 +8,7 @@ import { ICON } from "~/utils/icon-sizes";
 import type {
   Message,
   Attachment,
+  CommandOverrides,
   ChatHistory,
   ChatHistoryItem,
   GeneratedImage,
@@ -60,11 +63,8 @@ import { buildOkfSystemPrompt } from "~/services/okf-loader";
 import { useOkfBundles } from "~/hooks/useOkfBundles";
 import { TIMELINE_AI_INSTRUCTION } from "~/services/system-timeline";
 
-export interface ChatOverrides {
-  model?: ModelType | null;
-  searchSetting?: string | null;
-  driveToolMode?: DriveToolMode | null;
-  enabledMcpServers?: string[] | null;
+export interface ChatOverrides extends CommandOverrides {
+  draftContent?: string;
   skillId?: string;
 }
 
@@ -245,6 +245,7 @@ async function runWebpageAutoReview(args: RunAutoReviewArgs): Promise<void> {
 }
 
 interface ChatPanelProps {
+  composerRef?: React.RefObject<ChatInputHandle | null>;
   activeFile?: { id: string; name: string } | null;
   settings: UserSettings;
   rootFolderId: string;
@@ -262,6 +263,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  composerRef,
   activeFile,
   settings,
   rootFolderId,
@@ -388,7 +390,15 @@ export function ChatPanel({
   const handleSendRef = useRef<
     ((content: string, attachments?: Attachment[], overrides?: ChatOverrides) => Promise<void>) | null
   >(null);
-  const chatInputRef = useRef<ChatInputHandle>(null);
+  const localInputRef = useRef<ChatInputHandle>(null);
+  const chatInputRef = composerRef ?? localInputRef;
+  const chatViewGeneration = useRef(0);
+  const hasForkDraft = useRef(false);
+  const changeChatView = useCallback(() => {
+    chatViewGeneration.current++;
+    if (hasForkDraft.current) chatInputRef.current?.setDraft("", []);
+    hasForkDraft.current = false;
+  }, [chatInputRef]);
   const creatingDashboardRef = useRef(false);
   const [pendingEncryptedContent, setPendingEncryptedContent] = useState<string | null>(null);
   const [showCryptoPrompt, setShowCryptoPrompt] = useState(false);
@@ -508,6 +518,7 @@ export function ChatPanel({
 
   // ---- Chat history management ----
   const handleNewChat = useCallback(() => {
+    changeChatView();
     if (isStreaming) {
       detachActiveStream();
     } else {
@@ -518,7 +529,7 @@ export function ChatPanel({
     setActiveChatFileId(null);
     setActiveChatCreatedAt(null);
     setChatListOpen(false);
-  }, [isStreaming, detachActiveStream]);
+  }, [isStreaming, detachActiveStream, changeChatView]);
 
   const parseChatContent = useCallback((content: string) => {
     try {
@@ -536,6 +547,7 @@ export function ChatPanel({
 
   const handleSelectChat = useCallback(
     async (chatId: string, fileId: string) => {
+      changeChatView();
       if (isStreaming) {
         detachActiveStream();
       } else {
@@ -621,7 +633,7 @@ export function ChatPanel({
         // ignore
       }
     },
-    [histories, parseChatContent, isStreaming, detachActiveStream]
+    [histories, parseChatContent, isStreaming, detachActiveStream, changeChatView]
   );
 
   const handleCryptoUnlock = useCallback(
@@ -675,13 +687,13 @@ export function ChatPanel({
       updatedMessages: Message[],
       chatId: string,
       createdAt: number,
-      opts: { foreground?: boolean; title?: string } = {},
+      opts: { viewGeneration?: number; title?: string } = {},
     ) => {
       if (updatedMessages.length === 0) return;
       // Skip if this chat was deleted while the stream was running
       if (deletedChatIdsRef.current.has(chatId)) return;
 
-      const { foreground = false, title } = opts;
+      const { viewGeneration, title } = opts;
       const now = Date.now();
       const chatHistory: ChatHistory = {
         id: chatId,
@@ -709,7 +721,7 @@ export function ChatPanel({
           const data = await res.json();
           const fileId =
             typeof data.fileId === "string" ? data.fileId : "";
-          if (foreground) {
+          if (viewGeneration === chatViewGeneration.current) {
             setActiveChatId(chatId);
             setActiveChatCreatedAt(createdAt);
             if (fileId) setActiveChatFileId(fileId);
@@ -740,7 +752,7 @@ export function ChatPanel({
     async (updatedMessages: Message[], title?: string) => {
       const chatId = activeChatId || `chat-${Date.now()}`;
       const createdAt = activeChatCreatedAt ?? Date.now();
-      await saveChatToDisk(updatedMessages, chatId, createdAt, { foreground: true, title });
+      await saveChatToDisk(updatedMessages, chatId, createdAt, { viewGeneration: chatViewGeneration.current, title });
     },
     [activeChatId, activeChatCreatedAt, saveChatToDisk]
   );
@@ -750,6 +762,7 @@ export function ChatPanel({
   const createStreamSession = useCallback(() => {
     activeSessionIdRef.current += 1;
     const mySessionId = activeSessionIdRef.current;
+    const viewGeneration = chatViewGeneration.current;
     const myChatId = activeChatId || `chat-${Date.now()}`;
     const myCreatedAt = activeChatCreatedAt ?? Date.now();
     const isActive = () => mySessionId === activeSessionIdRef.current;
@@ -812,20 +825,13 @@ export function ChatPanel({
       // the whole turn (including any auto-review) to finish, via cleanup().
       clearStreamingBuffers();
 
-      // Capture `foreground` NOW (enqueue time) rather than at save
-      // execution. Otherwise a fast follow-up send in the same chat (which
-      // bumps activeSessionIdRef) would make this save's isActive() return
-      // false at execution time — and saveChatToDisk would skip the
-      // setActiveChatFileId update, leaving the current chat without a
-      // fileId even though its history was just saved.
-      const shouldPersistAsForeground = isActive();
-
+      // A follow-up turn shares the view, but a fork or new chat owns a new one.
       const prev = saveQueuesRef.current.get(myChatId) ?? Promise.resolve();
       const persist = prev
         .catch(() => undefined)
         .then(() =>
           saveChatToDisk(msgs, myChatId, myCreatedAt, {
-            foreground: shouldPersistAsForeground,
+            viewGeneration,
           }),
         )
         .catch((err) => {
@@ -863,17 +869,10 @@ export function ChatPanel({
     return { mySessionId, myChatId, myCreatedAt, isActive, saveResult, cleanup };
   }, [activeChatId, activeChatCreatedAt, saveChatToDisk]);
 
-  // Extract the last fileId mentioned in user messages via [Currently open file: ..., fileId: ...]
-  const lastFileIdInMessages = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const msg = messages[i];
-      if (msg.role === "user") {
-        const match = msg.content.match(/\[Currently open file: .+?, fileId: (.+?)\]/);
-        if (match) return match[1];
-      }
-    }
-    return null;
-  }, [messages]);
+  const lastFileIdInMessages = useMemo(
+    () => lastRetainedFileId(messages, settings.chatHistoryLimit),
+    [messages, settings.chatHistoryLimit],
+  );
 
   // ---- Constraint-based auto-control ----
   const toolConstraint = useMemo(
@@ -1017,9 +1016,13 @@ export function ChatPanel({
         displayContent = skill ? `/${skill.name}` : `/${overrides.skillId}`;
       }
 
+      const { draftContent, skillId, ...commandOverrides } = overrides ?? {};
+      hasForkDraft.current = false;
       const userMessage: Message = {
         role: "user",
         content: displayContent,
+        draftContent,
+        ...(Object.keys(commandOverrides).length ? { commandOverrides } : {}),
         timestamp: Date.now(),
         attachments,
       };
@@ -1100,7 +1103,7 @@ export function ChatPanel({
           content: accumulatedContent,
           timestamp: Date.now(),
           model: effectiveModel,
-          interactionId: chunk?.interactionId || undefined,
+          interactionId: settings.chatHistoryLimit == null ? chunk?.interactionId || undefined : undefined,
           thinking: accumulatedThinking || undefined,
           toolCalls:
             accumulatedToolCalls && accumulatedToolCalls.length > 0
@@ -1143,15 +1146,35 @@ export function ChatPanel({
 
       try {
         // Activate skill for future messages; pass as extra so current prompt includes it
-        if (overrides?.skillId) {
-          activateSkill(overrides.skillId);
+        if (skillId) {
+          activateSkill(skillId);
         }
-        const extraSkillIds = overrides?.skillId ? [overrides.skillId] : undefined;
+        const requestMessages = chatRequestHistory(updatedMessages, settings.chatHistoryLimit);
+        const extraSkillIds = overrides?.skillId ? [overrides.skillId] : [];
+        const turnOkfIds = [...activeOkfBundleIds];
+        const turnMcpIds = [...effectiveMcpIds];
+        if (!projectSelection && (settings.chatRouting === "gemini" || settings.chatRouting === "jev")) {
+          const additions = await chooseChatAdditions([
+            ...skills.filter(skill => (skill.id !== WEBPAGE_BUILDER_SKILL_ID || (SHOW_WEBPAGE_BUILDER && settings.webpageBuilderEnabled))
+              && !activeSkillIds.includes(skill.id) && !extraSkillIds.includes(skill.id)
+              && (skill.id !== "skill-creator" || ["all", "noSearch"].includes(effectiveDriveToolMode)))
+              .map(skill => ({ kind: "skill" as const, id: skill.id, name: skill.name, description: skill.description })),
+            ...okfBundles.filter(bundle => !turnOkfIds.includes(bundle.id))
+              .map(bundle => ({ kind: "knowledge" as const, id: bundle.id, name: bundle.name, description: bundle.description || bundle.name })),
+            ...availableMcpServers.filter(server => !mcpOverride && !functionToolsForcedOff && !isWebSearch
+              && Array.isArray(server.tools) && !turnMcpIds.includes(server.id || server.name))
+              .map(server => ({ kind: "server" as const, id: server.id || server.name, name: server.name,
+                description: server.tools!.map(tool => tool.name).join(", ") })),
+          ], requestMessages, abortController.signal);
+          for (const candidate of additions) {
+            if (candidate.kind === "skill") extraSkillIds.push(candidate.id);
+            if (candidate.kind === "knowledge") turnOkfIds.push(candidate.id);
+            if (candidate.kind === "server") turnMcpIds.push(candidate.id);
+          }
+        }
         const skillPrompt = await getActiveSkillsSystemPrompt(extraSkillIds, settings.hubwork?.accounts);
-        const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot, activeOkfBundleIds);
-        const allSkillIds = extraSkillIds
-          ? [...new Set([...activeSkillIds, ...extraSkillIds])]
-          : activeSkillIds;
+        const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot, turnOkfIds);
+        const allSkillIds = [...activeSkillIds, ...extraSkillIds];
         const webpageBuilderActive = allSkillIds.includes(WEBPAGE_BUILDER_SKILL_ID);
 
         // Inject Plan → Create → Verify instruction when webpage-builder skill is active
@@ -1198,7 +1221,7 @@ export function ChatPanel({
               "",
               "**IMPORTANT: Write all natural-language output in English.** This applies to every turn's output — plans, confirmations, questions, verification results, error/status messages, and skill-managed files (`web/__gemihub/spec.md`, `web/__gemihub/history.md`). Preserve technical tokens such as code, file paths, URL paths, identifiers, sheet names, and column names as-is; translate only the prose. Even if the user writes in another language or the surrounding context (sheet contents, prior files) is in another language, continue responding in English.",
             ].join("\n");
-        const fullSystemPrompt = [settings.systemPrompt, planInstruction, skillPrompt, okfPrompt, TIMELINE_AI_INSTRUCTION, langInstruction]
+        const fullSystemPrompt = [settings.systemPrompt, `Current local date and time: ${new Date().toString()}`, planInstruction, skillPrompt, okfPrompt, TIMELINE_AI_INSTRUCTION, langInstruction]
           .filter(Boolean)
           .join("\n\n") || undefined;
         const skillWorkflows = getActiveSkillWorkflows(extraSkillIds);
@@ -1233,17 +1256,7 @@ export function ChatPanel({
           onSkillWorkflowLog,
         };
 
-        // Resolve previousInteractionId from last assistant message
-        const previousInteractionId = useInteractions
-          ? (() => {
-              for (let i = updatedMessages.length - 1; i >= 0; i--) {
-                if (updatedMessages[i].role === "assistant" && updatedMessages[i].interactionId) {
-                  return updatedMessages[i].interactionId;
-                }
-              }
-              return undefined;
-            })()
-          : undefined;
+        const previousInteractionId = useInteractions ? chatContinuation(messages, settings.chatHistoryLimit) : undefined;
 
         // Require explicit approval on the current turn before allowing
         // webpage-builder workflows to run. Prior workflow history in the same
@@ -1259,11 +1272,11 @@ export function ChatPanel({
             previousInteractionId,
             model: effectiveModel,
             canUseProxy,
-            messages: updatedMessages,
+            messages: requestMessages,
             systemPrompt: fullSystemPrompt,
             skillWorkflows: skillWorkflows.length > 0 ? skillWorkflows : undefined,
             driveToolMode: effectiveDriveToolMode,
-            mcpServerIds: effectiveMcpIds,
+            mcpServerIds: turnMcpIds,
             ragStoreIds: ragStoreIds.length > 0 ? ragStoreIds : undefined,
             webSearchEnabled: isWebSearch,
             reasoningEffort,
@@ -1274,7 +1287,7 @@ export function ChatPanel({
             requirePlanApproval: needsPlanApproval,
             settings,
             okfRoot: settings.okfRoot,
-            activeOkfBundleIds,
+            activeOkfBundleIds: turnOkfIds,
           },
           chatCallbacks,
         );
@@ -1423,6 +1436,7 @@ export function ChatPanel({
       getActiveSkillsSystemPrompt,
       getActiveSkillWorkflows,
       activeSkillIds,
+      okfBundles,
       activeOkfBundleIds,
       skills,
       onSkillWorkflowStart,
@@ -1599,6 +1613,7 @@ export function ChatPanel({
 
       // Reset to new chat BEFORE saving so saveChat doesn't overwrite the original
       const newChatId = `chat-${Date.now()}`;
+      changeChatView();
       setActiveChatId(newChatId);
       setActiveChatFileId(null);
       setActiveChatCreatedAt(now);
@@ -1648,7 +1663,7 @@ export function ChatPanel({
     } finally {
       setIsCompacting(false);
     }
-  }, [messages, isStreaming, isCompacting, saveChat, selectedModel, settings.apiPlan, settings.usePersonalVertex, t]);
+  }, [messages, isStreaming, isCompacting, saveChat, selectedModel, settings.apiPlan, settings.usePersonalVertex, changeChatView, t]);
 
   // Draft (not send) a question about kiokuflow itself, enabling the installed
   // kiokuflow OKF help bundle if one is present, for the empty-chat "Ask about
@@ -1659,7 +1674,7 @@ export function ChatPanel({
       toggleOkfBundle(helpBundle.id);
     }
     chatInputRef.current?.setDraft(t("chat.askAboutGemihubDraft"));
-  }, [okfBundles, activeOkfBundleIds, toggleOkfBundle, t]);
+  }, [okfBundles, activeOkfBundleIds, toggleOkfBundle, t, chatInputRef]);
 
   // Create a new dashboard and navigate to it, for the empty-chat "New
   // Dashboard" entry point.
@@ -1687,7 +1702,8 @@ export function ChatPanel({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      {liveOpen && liveProvider && <LiveConversation key={`${liveProvider}:${rootFolderId}`} provider={liveProvider} systemPrompt={settings.systemPrompt} messages={messages}
+      {liveOpen && liveProvider && <LiveConversation key={`${liveProvider}:${rootFolderId}`} provider={liveProvider} systemPrompt={settings.systemPrompt}
+        allowWriting={["all", "noSearch"].includes(driveToolMode)} messages={settings.chatHistoryLimit == null ? messages : messages.slice(Math.max(0, messages.length - settings.chatHistoryLimit))}
         fileContext={{ rootFolderId, files: editorCtx.fileList, secretFolder: settings.secretManagerFolder,
           currentFile: activeFile === null ? null : activeFile ? { ...activeFile, content: editorCtx.activeFileId === activeFile.id ? editorCtx.activeFileContent : null }
             : editorCtx.activeFileId ? { id: editorCtx.activeFileId, name: editorCtx.activeFileName || editorCtx.activeFileId, content: editorCtx.activeFileContent } : null }}
@@ -1781,6 +1797,13 @@ export function ChatPanel({
         streamingRagUsed={streamingRagUsed}
         streamingWebSearchUsed={streamingWebSearchUsed}
         isStreaming={isStreaming}
+        onFork={isStreaming || isCompacting || liveOpen ? undefined : index => {
+          const message = messages[index];
+          handleNewChat();
+          setMessages(messages.slice(0, index));
+          hasForkDraft.current = true;
+          chatInputRef.current?.setDraft(message.draftContent ?? message.content, message.attachments ?? [], message.commandOverrides);
+        }}
         isPro={settings.localMode || settings.hubwork?.plan === "business" || settings.hubwork?.plan === "granted"}
         {...((SHOW_WEBPAGE_BUILDER && (settings.webpageBuilderEnabled ?? false))
           ? { onBuildWebApp: () => handleSend("", undefined, { skillId: "webpage-builder" }) }

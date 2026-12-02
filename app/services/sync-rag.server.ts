@@ -159,7 +159,7 @@ export async function handleRagAction(
 
       // Skip if content unchanged (checksum match)
       const existing = ragSetting.files[fileName];
-      const newChecksum = await deps.calculateChecksum(uploadContent);
+      const newChecksum = await deps.calculateChecksum(uploadContent, fileName);
       if (existing && existing.checksum === newChecksum) {
         return jsonWithCookie({ ok: true, skipped: true });
       }
@@ -175,9 +175,8 @@ export async function handleRagAction(
       );
 
       const ragFileInfo = {
-        checksum: result.checksum,
+        ...result,
         uploadedAt: Date.now(),
-        fileId: result.fileId,
       };
 
       return jsonWithCookie({
@@ -346,9 +345,8 @@ export async function handleRagAction(
             { rootFolderId: validTokens.rootFolderId, secretManagerFolder: retrySettings.secretManagerFolder }
           );
           retryRagSetting.files[fileName] = {
-            checksum: result.checksum,
+            ...result,
             uploadedAt: Date.now(),
-            fileId: result.fileId,
             status: "registered",
           };
           retriedCount++;

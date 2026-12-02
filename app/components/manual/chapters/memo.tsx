@@ -26,6 +26,8 @@ function MemoEn() {
           The selected quote is captured together with its surrounding context and painted as a highlight in the document. You can also open the memo panel any time with the <strong>Memos</strong> button in the viewer toolbar and post notes without a quote.
         </p>
 
+        <p>To ask a question about a passage, select it and choose <strong>Ask AI</strong> from the same menu. Chat opens with the file path and quote added to your draft. Add your question and send.</p>
+
         <h2>Highlights That Jump Both Ways</h2>
         <p>
           Click a highlight in the document to jump to its memo; click the quote inside a memo to jump back to the exact passage, with a brief flash so you can spot it. Anchors are quote-first, so highlights survive document edits and EPUB reflow.
@@ -71,6 +73,8 @@ function MemoJa() {
         <p>
           選択した引用は前後の文脈とともに記録され、ドキュメント上にハイライト表示されます。ビューアツールバーの<strong>メモ</strong>ボタンからいつでもメモパネルを開いて、引用なしのノートを投稿することもできます。
         </p>
+
+        <p>選択した文章について質問するには、同じメニューで<strong>AIに相談</strong>を選びます。チャットが開き、ファイルのパスと引用が下書きに追加されます。質問を書き足して送信してください。</p>
 
         <h2>双方向ジャンプするハイライト</h2>
         <p>

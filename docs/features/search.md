@@ -11,6 +11,8 @@ Click the search icon in the file tree, or press Ctrl+Shift+F / Cmd+Shift+F,
 **File search** opens immediately. Switch to **Content search** using the tab. Enter searches;
 Shift+Enter inserts a line break. The arrow returns to the file tree.
 
+HTML and HTM files are indexed for RAG using the document body text. Scripts, styles and templates are excluded. A page whose visible text is removed loses its previous search passages on the next sync.
+
 ## File search
 
 Searches names and paths from the current tree. It includes files whose

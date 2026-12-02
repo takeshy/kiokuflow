@@ -1,9 +1,10 @@
-import { getConfiguredOpenAIModels, type OpenAIModelEntry, type UserSettings } from "~/types/settings";
+import { getConfiguredOpenAIModels, isOpenAIChatModel, parseCompatibleModel, type CompatibleProvider, type OpenAIModelEntry, type UserSettings } from "~/types/settings";
 
 export type EditableProvider = "openai" | "jev" | "openrouter" | "opencodego";
 export interface ProviderSettingsDraft {
   apiKey: string;
   models: OpenAIModelEntry[];
+  manualModels?: string[];
   enabledModels: string[];
   verified: boolean;
   dirty: boolean;
@@ -19,16 +20,16 @@ export interface ProviderDraftProps {
 export function createProviderSettingsDrafts(settings: UserSettings): ProviderSettingsDrafts {
   const empty = (): ProviderSettingsDraft => ({ apiKey: "", models: [], enabledModels: [], verified: false, dirty: false, useOpenRouter: false });
   return {
-    openai: { ...empty(), models: settings.openai?.availableModels ?? [], enabledModels: settings.openai ? getConfiguredOpenAIModels(settings.openai).map(model => model.name) : [] },
+    openai: { ...empty(), manualModels: settings.openai?.manualModels, models: settings.openai?.availableModels ?? [], enabledModels: settings.openai ? getConfiguredOpenAIModels(settings.openai).map(model => model.name) : [] },
     jev: { ...empty(), useOpenRouter: settings.jev?.useOpenRouter === true },
-    openrouter: { ...empty(), models: settings.compatibleProviders?.openrouter?.availableModels ?? [], enabledModels: settings.compatibleProviders?.openrouter?.enabledModels ?? [] },
-    opencodego: { ...empty(), models: settings.compatibleProviders?.opencodego?.availableModels ?? [], enabledModels: settings.compatibleProviders?.opencodego?.enabledModels ?? [] },
+    openrouter: { ...empty(), manualModels: settings.compatibleProviders?.openrouter?.manualModels, models: settings.compatibleProviders?.openrouter?.availableModels ?? [], enabledModels: settings.compatibleProviders?.openrouter?.enabledModels ?? [] },
+    opencodego: { ...empty(), manualModels: settings.compatibleProviders?.opencodego?.manualModels, models: settings.compatibleProviders?.opencodego?.availableModels ?? [], enabledModels: settings.compatibleProviders?.opencodego?.enabledModels ?? [] },
   };
 }
 
 export function serializeProviderSettingsDrafts(drafts: ProviderSettingsDrafts): string {
   return JSON.stringify(Object.fromEntries(Object.entries(drafts).filter(([, draft]) => draft.dirty).map(([provider, draft]) => [provider, {
-    apiKey: draft.apiKey, enabledModels: draft.enabledModels, ...(provider === "jev" ? { useOpenRouter: draft.useOpenRouter } : {}),
+    apiKey: draft.apiKey, ...(draft.manualModels?.length ? { manualModels: draft.manualModels } : {}), enabledModels: draft.enabledModels, ...(provider === "jev" ? { useOpenRouter: draft.useOpenRouter } : {}),
   }])));
 }
 
@@ -45,4 +46,14 @@ export function previewProviderSettings(settings: UserSettings, drafts: Provider
     encryptedApiKey: settings.openai?.encryptedApiKey || (drafts.openai.apiKey ? "pending" : ""), salt: settings.openai?.salt || "",
     availableModels: drafts.openai.models, enabledModels: drafts.openai.enabledModels,
   } } : {}) };
+}
+
+export function isManualChatModelId(provider: "openai" | CompatibleProvider, id: string) {
+  if (provider === "openai") return id.length <= 128 && isOpenAIChatModel(id);
+  return !!parseCompatibleModel(`${provider}:${id}`) && !/embedding|rerank/i.test(id);
+}
+
+export function modelChoices(draft: ProviderSettingsDraft): OpenAIModelEntry[] {
+  const fetched = new Set(draft.models.map(model => model.id));
+  return [...draft.models, ...(draft.manualModels ?? []).filter(id => !fetched.has(id)).map(id => ({ id, name: id }))];
 }

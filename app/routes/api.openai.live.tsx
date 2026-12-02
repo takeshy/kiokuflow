@@ -10,6 +10,7 @@ const schema = z.object({
   voice: z.enum(["marin", "cedar", "alloy", "ash", "ballad", "coral", "echo", "sage", "shimmer", "verse"]),
   instructions: z.string().max(100_000).optional(),
   language: z.enum(["ja", "en"]),
+  writeAccess: z.boolean().optional(),
   fileAccess: z.boolean().optional(), ragEnabled: z.boolean().optional(),
 });
 

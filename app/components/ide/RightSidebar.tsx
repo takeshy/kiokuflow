@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useImperativeHandle, useRef } from "react";
 import { Maximize2, Minimize2, PanelRightClose, PanelRight, X } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
 
 interface RightSidebarProps {
+  ref?: React.Ref<{ expand: () => void }>;
   children: React.ReactNode;
   isMobile?: boolean;
   mobileOpen?: boolean;
@@ -16,8 +17,9 @@ const DEFAULT_WIDTH = 360;
 const MIN_WIDTH = 240;
 const MAX_WIDTH = 800;
 
-export function RightSidebar({ children, isMobile = false, mobileOpen = false, onMobileClose, mobileTitle }: RightSidebarProps) {
+export function RightSidebar({ ref, children, isMobile = false, mobileOpen = false, onMobileClose, mobileTitle }: RightSidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
+  useImperativeHandle(ref, () => ({ expand: () => setCollapsed(false) }), []);
   const [width, setWidth] = useState(DEFAULT_WIDTH);
   const isDragging = useRef(false);
   const normalWidth = useRef(DEFAULT_WIDTH);
@@ -125,9 +127,7 @@ export function RightSidebar({ children, isMobile = false, mobileOpen = false, o
           </button>
         )}
       </div>
-      {!collapsed && (
-        <div className="flex-1 overflow-hidden flex flex-col">{children}</div>
-      )}
+      <div className={collapsed ? "hidden" : "flex flex-1 flex-col overflow-hidden"}>{children}</div>
       {/* Drag handle */}
       {!collapsed && (
         <div

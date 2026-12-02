@@ -13,6 +13,10 @@ export function queueCacheSave(fileId: string, save: () => Promise<void>): Promi
   return current;
 }
 
+export function hasPendingCacheSave(fileId: string): boolean {
+  return pending.has(fileId);
+}
+
 export async function awaitPendingCacheSaves(): Promise<void> {
   // New saves can be queued while an earlier batch is settling.
   while (pending.size > 0) {

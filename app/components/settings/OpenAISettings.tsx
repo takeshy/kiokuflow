@@ -1,9 +1,10 @@
+import { ManualChatModel } from "./ManualChatModel";
 import { useEffect, useState } from "react";
 import { useRevalidator } from "react-router";
 import { useI18n } from "~/i18n/context";
 import { type OpenAIModelEntry, type UserSettings } from "~/types/settings";
 import { inputClass } from "./shared";
-import { createProviderSettingsDrafts, type ProviderDraftProps } from "~/services/provider-settings-drafts";
+import { createProviderSettingsDrafts, modelChoices, type ProviderDraftProps } from "~/services/provider-settings-drafts";
 import { invalidateIndexCache } from "~/utils/index-cache";
 
 export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBusyChange }: { settings: UserSettings; onOpenGeneral?: () => void } & ProviderDraftProps) {
@@ -12,7 +13,8 @@ export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBus
   const encryptionReady = !!settings.encryption.publicKey;
   const stored = !!settings.openai?.encryptedApiKey;
   const [unlocked, setUnlocked] = useState(false);
-  const { apiKey, models, enabledModels, verified } = draft;
+  const { apiKey, enabledModels, verified } = draft;
+  const models = modelChoices(draft);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -29,7 +31,7 @@ export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBus
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (action === "verify") {
         const available = new Set((data.models as OpenAIModelEntry[]).map(model => model.id));
-        onChange({ ...draft, models: data.models, enabledModels: enabledModels.filter(id => available.has(id)), verified: true, dirty: true });
+        onChange({ ...draft, models: data.models, enabledModels: enabledModels.filter(id => available.has(id) || draft.manualModels?.includes(id)), verified: true, dirty: true });
         setNotice(ja ? `${data.models.length}モデルを取得しました。画面末尾のSaveで保存します。` : `Found ${data.models.length} models. Save changes with the Save button at the bottom.`);
       } else {
         setUnlocked(false); onChange(createProviderSettingsDrafts({ ...settings, openai: undefined }).openai);
@@ -51,6 +53,7 @@ export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBus
       <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer" className="self-center text-blue-600 underline">{ja ? "APIキーを取得" : "Get an API key"}</a>
     </div>
     {!verified && <p className="text-xs text-gray-500">{ja ? "入力したAPIキーとモデル選択は、画面末尾のSaveでまとめて保存します。チャットモデルが未選択でもキーを保存できます。" : "The Save button at the bottom saves your key and model selections together. Chat models are optional."}</p>}
+    <ManualChatModel provider={"openai"} ja={ja} busy={busy} draft={draft} onChange={onChange} />
     {!!models.length && <fieldset className="space-y-2 rounded border border-gray-200 p-3 dark:border-gray-700">
       <legend className="px-1 text-sm">{ja ? "使用するモデル（複数選択可）" : "Enabled models (multiple selection)"}</legend>
       <input type="search" aria-label={ja ? "モデルを検索" : "Filter models"} placeholder={ja ? "モデルを検索" : "Filter models"} value={filter} onChange={event => setFilter(event.target.value)} className={inputClass} />

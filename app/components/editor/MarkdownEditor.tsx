@@ -1,9 +1,10 @@
-import { useRef, type ReactNode } from "react";
+import { useImperativeHandle, useRef, type Ref, type ReactNode } from "react";
 // wysimark-lite is derived from portive/wysimark under the MIT License.
 // See THIRD_PARTY_NOTICES.md for attribution and the full license text.
 import { Editable, useEditor } from "wysimark-lite";
 
-interface MarkdownEditorProps {
+export interface MarkdownEditorProps {
+  ref?: Ref<{ getMarkdown: () => string }>;
   value: string;
   onChange: (md: string) => void;
   placeholder?: string;
@@ -27,6 +28,7 @@ type SlateEditor = ReturnType<typeof useEditor> & {
 };
 
 export function MarkdownEditor({
+  ref,
   value,
   onChange,
   placeholder = "Write your content here...",
@@ -43,6 +45,7 @@ export function MarkdownEditor({
     renderInternalEmbed,
     onInternalLinkClick,
   });
+  useImperativeHandle(ref, () => ({ getMarkdown: () => editor.getMarkdown() }), [editor]);
   const patchedRef = useRef(false);
 
   // Patch normalizeNode once to guard against empty children.

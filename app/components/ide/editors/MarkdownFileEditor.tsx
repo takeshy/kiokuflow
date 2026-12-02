@@ -1,4 +1,6 @@
-import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
+import type { MarkdownEditorProps } from "~/components/editor/MarkdownEditor";
+import { registerMarkdownDraft } from "~/services/open-markdown-drafts";
+import { useLayoutEffect, useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from "react";
 import { Loader2, Eye, PenLine, Code, Plus, MoreVertical, ListOrdered, History, GitCompareArrows, Upload, Download, Copy, Check, AlertCircle } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
 import { useI18n } from "~/i18n/context";
@@ -112,6 +114,7 @@ export function MarkdownFileEditor({
   headerLeft,
   hideHeader,
   hideToolbarActions,
+  scrollTables,
   hideProperties,
   initialMode = "wysiwyg",
   onModeChange,
@@ -132,6 +135,7 @@ export function MarkdownFileEditor({
   hideHeader?: boolean;
   /** Hide the diff/history/temp-upload actions (e.g. when embedded in a widget). */
   hideToolbarActions?: boolean;
+  scrollTables?: boolean;
   /** Hide the frontmatter properties panel in preview/wysiwyg (e.g. per-widget setting). */
   hideProperties?: boolean;
   /** Default editing mode on mount / file switch (defaults to wysiwyg). */
@@ -357,19 +361,8 @@ export function MarkdownFileEditor({
   }, []);
 
   // Lazy-load MarkdownEditor to avoid SSR issues with wysimark-lite
-  const [MarkdownEditorComponent, setMarkdownEditorComponent] = useState<
-    React.ComponentType<{
-      value: string;
-      onChange: (md: string) => void;
-      placeholder?: string;
-      onFileSelect?: () => Promise<string | null>;
-      onImageChange?: (file: File) => Promise<string>;
-      enableInternalLinks?: boolean;
-      renderInternalLinkPreview?: (target: string) => React.ReactNode;
-      renderInternalEmbed?: (spec: string) => React.ReactNode;
-      onInternalLinkClick?: (target: string) => void;
-    }> | null
-  >(null);
+  const visualEditorRef = useRef<{ getMarkdown: () => string }>(null);
+  const [MarkdownEditorComponent, setMarkdownEditorComponent] = useState<React.ComponentType<MarkdownEditorProps> | null>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -440,6 +433,14 @@ export function MarkdownFileEditor({
 
   // Frontmatter parsing for preview/wysiwyg modes
   const fmParsed = useMemo(() => parseFrontmatter(content), [content]);
+  useLayoutEffect(() => registerMarkdownDraft(fileId, saved => {
+    if (content !== saved) return false;
+    // Wysimark throttles onChange independently of our cache debounce.
+    if (!visualEditorRef.current) return true;
+    const body = fmParsed.hasFrontmatter ? fmParsed.body : content;
+    return visualEditorRef.current.getMarkdown() === (body || "\n");
+  }), [fileId, content, fmParsed]);
+
   // Ref keeps the latest body so callbacks never use stale closures
   const fmBodyRef = useRef(fmParsed.body);
   fmBodyRef.current = fmParsed.body;
@@ -691,6 +692,7 @@ export function MarkdownFileEditor({
             <div className="prose dark:prose-invert max-w-none [&_p]:my-1 [&_p]:leading-relaxed">
               <Suspense fallback={<Loader2 size={ICON.XL} className="animate-spin text-gray-400 mx-auto mt-8" />}>
                 <LazyGfmPreview
+                  scrollTables={scrollTables}
                   content={fmParsed.hasFrontmatter ? fmParsed.body : content}
                   fileList={editorCtx.fileList}
                   currentFilePath={currentFilePath}
@@ -729,6 +731,7 @@ export function MarkdownFileEditor({
                 onDropCapture={markWysiwygEdited}
               >
                 <MarkdownEditorComponent
+                  ref={visualEditorRef}
                   value={fmParsed.hasFrontmatter ? fmParsed.body : content}
                   onChange={fmParsed.hasFrontmatter ? guardedHandleBodyChange : guardedUpdateContent}
                   placeholder="Write your content here..."

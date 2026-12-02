@@ -1,3 +1,8 @@
+import { assertMarkdownDraftsSaved } from "./open-markdown-drafts";
+import { isSyncExcludedPath } from "./sync-client-utils";
+import { hasPendingCacheSave } from "./cache-save-queue";
+import { commitLiveNote } from "./indexeddb-cache-drive";
+import { processDriveEvent } from "~/utils/drive-file-local";
 import type { FileListItem } from "~/contexts/EditorContext";
 import type { RagSetting } from "~/types/settings";
 import { resolveRerankProvider } from "./rag-search-options";
@@ -58,12 +63,12 @@ async function readBytes(fileId: string, signal: AbortSignal) {
   return bytes;
 }
 
-/** Read-only, scoped to this Drive tree. No cache writes or file mutations. */
-export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?: LiveRagSelection) {
+/** Bind every tool to the workspace and permissions selected at call start. */
+export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?: LiveRagSelection, writeAccess = false) {
+  const rootFolderId = getContext().rootFolderId;
   return async (call: LiveToolCall, signal: AbortSignal): Promise<unknown> => {
     signal.throwIfAborted();
     const context = getContext();
-    const rootFolderId = context.rootFolderId;
     const checkScope = () => {
       signal.throwIfAborted();
       if (activeProjectMountKey() || getContext().rootFolderId !== rootFolderId) throw new Error("Workspace changed. Start a new Live conversation.");
@@ -75,6 +80,67 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
     if (meta && meta.rootFolderId !== rootFolderId) throw new Error("Workspace metadata is not ready. Reload the file tree.");
     const files = context.files.filter(file => !isLivePrivatePath(file.path || file.name, context.secretFolder));
     const args = call.args;
+    if (call.name === "create_note" || call.name === "append_to_note") {
+      if (!writeAccess) throw new Error("Live note writing is disabled.");
+      const append = call.name === "append_to_note";
+      const active = files.find(file => file.id === context.currentFile?.id);
+      const requested = args.path ?? (append && active ? active.path || active.name : "");
+      if (typeof requested !== "string" || !requested.trim() || requested.length > 1024 ||
+        (/[:\\]/.test(requested) || Array.from(requested).some(c => c.charCodeAt(0) < 32)) || requested.split("/").some(part => !part.trim() || part.startsWith("."))) throw new Error("Use a relative Markdown note path.");
+      const path = /\.[^/]+$/.test(requested) ? requested.trim() : requested.trim() + ".md";
+      if (!/\.md$/i.test(path) || isLivePrivatePath(path, context.secretFolder) || isSyncExcludedPath(path)) throw new Error("Use a visible Markdown note path.");
+      if (typeof args.content !== "string" || !args.content.trim() || new TextEncoder().encode(args.content).length > 128000) throw new Error("Provide note text up to 128 KB.");
+      const existing = files.find(file => (file.path || file.name) === path)?.id;
+      if (append && !existing) throw new Error("Note not found.");
+      if (!append && (existing || Object.values(meta?.files ?? {}).some(file => file.name === path))) throw new Error("Note already exists.");
+      if (!append && navigator.onLine !== false) {
+        const response = await fetch("/api/drive/files", { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "findByName", name: path }), signal });
+        if (!response.ok || (await response.json()).file) throw new Error("Cannot create a new note at that path.");
+      }
+      const cached = existing ? await getCachedFile(existing) : undefined;
+      let previous = cached?.content ?? "";
+      if (existing && !cached) {
+        const response = await fetch(`/api/drive/files?action=read&fileId=${encodeURIComponent(existing)}`, { signal });
+        if (!response.ok) throw new Error("Could not read the existing note.");
+        const body = await response.json();
+        if (typeof body.content !== "string") throw new Error("Note text is unavailable.");
+        previous = body.content;
+      }
+      if (isEncryptedFile(previous)) throw new Error("Cannot append to an encrypted note.");
+      const content = previous ? previous + (previous.endsWith("\n") ? "" : "\n") + args.content : args.content;
+      const checkEditor = () => {
+        if (!existing) return;
+        const latest = getContext();
+        if (!latest.files.some(file => file.id === existing && (file.path || file.name) === path)) throw new Error("Note not found.");
+        assertMarkdownDraftsSaved(existing, previous);
+        const current = latest.currentFile;
+        if (hasPendingCacheSave(existing) || (current?.id === existing && current.content !== null && current.content !== previous)) {
+          throw new Error("Save the open note before appending.");
+        }
+      };
+      const fileId = await commitLiveNote({
+        rootFolderId, path, existingId: existing, expectedCache: cached?.content, previous, content,
+        checkScope: () => { checkScope(); checkEditor(); },
+      });
+      if (existing) {
+        // An input event can land while IndexedDB is committing. Before
+        // publishing file-restored, undo our append if the editor advanced.
+        // The cache comparison also protects any intervening writer.
+        try {
+          checkEditor();
+        } catch (error) {
+          await commitLiveNote({ rootFolderId, path, existingId: existing, expectedCache: content,
+            previous: content, content: previous, checkScope });
+          throw error;
+        }
+      }
+      if (typeof window !== "undefined") {
+        await processDriveEvent({ type: append ? "updated" : "created", fileId, fileName: path, content });
+        if (!append) window.dispatchEvent(new Event("pending-files-created"));
+      }
+      return { success: true, path };
+    }
     const read = async (file: { id: string; name: string }, preferEditor = true): Promise<unknown> => {
       if (isLivePrivatePath(file.name, context.secretFolder)) throw new Error("Private or encrypted files are unavailable in Live.");
       if (preferEditor && context.currentFile?.id === file.id && context.currentFile.content !== null) return excerpt(context.currentFile.content, file.name, args);

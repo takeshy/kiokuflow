@@ -1,6 +1,6 @@
 // Chat type definitions - ported from obsidian-gemini-helper
 
-import type { ModelType, McpAppResult, McpAppUiResource } from "./settings";
+import type { ModelType, McpAppResult, McpAppUiResource, SlashCommand } from "./settings";
 
 // Generated image from Gemini
 export interface GeneratedImage {
@@ -54,8 +54,13 @@ export interface WebSearchSource {
   url: string;
 }
 
+export type CommandOverrides = Pick<SlashCommand, "model" | "searchSetting" | "driveToolMode" | "enabledMcpServers">;
+
 // Chat message
 export interface Message {
+  /** Composer text before @file and template expansion. */
+  draftContent?: string;
+  commandOverrides?: CommandOverrides;
   role: "user" | "assistant";
   content: string;
   timestamp: number;

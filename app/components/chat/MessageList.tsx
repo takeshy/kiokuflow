@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { BookOpen, Check, ImageIcon, LayoutDashboard, Minimize2, Plus, Globe, Users, Calendar, Code, Sparkles } from "lucide-react";
+import { GitFork, BookOpen, Check, ImageIcon, LayoutDashboard, Minimize2, Plus, Globe, Users, Calendar, Code, Sparkles } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
 import { MessageBubble } from "./MessageBubble";
 import type { Message, ToolCall } from "~/types/chat";
@@ -16,6 +16,7 @@ interface MessageListProps {
   streamingWebSearchUsed?: boolean;
   isStreaming?: boolean;
   isPro?: boolean;
+  onFork?: (index: number) => void;
   onBuildWebApp?: () => void;
   onGoToDashboard?: () => void;
   onCreateDashboard?: () => void;
@@ -41,6 +42,7 @@ export function MessageList({
   streamingWebSearchUsed,
   isStreaming,
   isPro,
+  onFork,
   onBuildWebApp,
   onGoToDashboard,
   onCreateDashboard,
@@ -233,7 +235,13 @@ export function MessageList({
       ) : (
         <div className="mx-auto max-w-3xl space-y-4">
           {messages.map((msg, i) => (
-            <MessageBubble key={`${msg.timestamp}-${i}`} message={msg} />
+            <div key={`${msg.timestamp}-${i}`}>
+              <MessageBubble message={msg} />
+              {msg.role === "user" && onFork && (
+                <button type="button" className="ml-auto flex items-center gap-1 rounded px-2 py-1 text-xs text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+                  onClick={() => onFork(i)} title={t("chat.forkMessage")} aria-label={t("chat.forkMessage")}><GitFork size={14} /></button>
+              )}
+            </div>
           ))}
 
           {/* Streaming partial message */}

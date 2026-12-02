@@ -239,24 +239,17 @@ export function useFileWithCache(
       // Immediately reflect in React state so the UI never lags behind the cache
       setContent(newContent);
 
-      // new: prefix files — just update cache; Drive creation is handled by DriveFileTree background
-      if (effectiveFileId.startsWith("new:")) {
-        try {
-          const cached = await getCachedFile(effectiveFileId);
-          if (!cached) return; // File was deleted — don't re-create
-          await setCachedFile({
-            fileId: effectiveFileId,
-            content: newContent,
-            md5Checksum: "",
-            modifiedTime: "",
-            cachedAt: Date.now(),
-            fileName: cached.fileName ?? effectiveFileId.slice("new:".length),
-          });
-        } catch { /* ignore */ }
-        return;
-      }
-
       return queueCacheSave(effectiveFileId, async () => {
+        // Pending Drive files also participate in the per-file save queue.
+        if (effectiveFileId.startsWith("new:")) {
+          const cached = await getCachedFile(effectiveFileId);
+          if (!cached) return;
+          await setCachedFile({
+            fileId: effectiveFileId, content: newContent, md5Checksum: "", modifiedTime: "",
+            cachedAt: Date.now(), fileName: cached.fileName ?? effectiveFileId.slice("new:".length),
+          });
+          return;
+        }
         const cached = await getCachedFile(effectiveFileId);
         if (!cached) return; // File was deleted — don't re-create cache or edit history
         const fileName = cached.fileName ?? effectiveFileId;

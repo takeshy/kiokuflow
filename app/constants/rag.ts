@@ -1,7 +1,7 @@
 /** Extensions eligible for Firestore embedding RAG. */
 export const RAG_ELIGIBLE_EXTENSIONS = new Set([
   // text
-  ".md", ".txt", ".csv", ".tsv", ".json", ".xml", ".html", ".yaml", ".yml",
+  ".md", ".txt", ".csv", ".tsv", ".json", ".xml", ".html", ".htm", ".yaml", ".yml",
   // code
   ".js", ".ts", ".jsx", ".tsx", ".py", ".java", ".rb", ".go", ".rs",
   ".c", ".cpp", ".h", ".cs", ".php", ".dart", ".sql", ".sh",

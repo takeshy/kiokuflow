@@ -81,3 +81,17 @@ test("Gemini ephemeral tokens lock the same read-only file and RAG tools as the 
   });
   assert.equal((await action(args(await request({ ...body, fileAccess: true, ragEnabled: true, tools: [{ name: "create_drive_file" }] })))).status, 200);
 });
+
+test("Gemini token setup matches the chosen thinking level, search consent and independent RAG access", async t => {
+  const options = { ...body, model: "gemini-3.8-live-extended-thinking", language: "ja" as const, thinkingLevel: "HIGH" as const, webSearch: true, ragEnabled: true };
+  t.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    const setup = JSON.parse(String(init?.body)).bidiGenerateContentSetup;
+    assert.deepEqual(setup, geminiLiveSetup(options));
+    assert.equal(setup.generationConfig.thinkingConfig.thinkingLevel, "HIGH");
+    assert.deepEqual(setup.tools[0].functionDeclarations.map((tool: { name: string }) => tool.name), ["search_rag"]);
+    assert.deepEqual(setup.tools[1], { googleSearch: {} });
+    return Response.json({ name: "auth_tokens/limited" });
+  });
+  assert.equal((await action(args(await request(options)))).status, 200);
+  assert.equal((await action(args(await request({ ...options, thinkingLevel: "invalid" })))).status, 400);
+});

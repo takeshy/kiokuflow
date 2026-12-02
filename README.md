@@ -14,7 +14,7 @@ Open a PDF, EPUB, or Markdown note from your Drive, highlight a passage, and pin
 
 ### Documents you read, with the notes you took
 
-Open a PDF, EPUB, Markdown, text, or image file — in the main viewer or in a dashboard **File widget** — select a passage, right-click, and **Add to memo**. Every document gets its own memo timeline.
+Open a PDF, EPUB, Markdown, text, or image file — in the main viewer or in a dashboard **File widget** — select a passage, right-click, and **Add to memo**. Every document gets its own memo timeline. Choose **Ask AI** from the same menu to quote the passage in your chat draft.
 
 - **Quote-anchored highlights** — the quote is captured with its surrounding context and painted into the document via the CSS Custom Highlight API. Anchors are quote-first, so highlights survive document edits and EPUB reflow.
 - **Jump both ways** — click a highlight to reach its memo; click the quote inside a memo to jump back to the exact passage.
@@ -194,6 +194,10 @@ kiokuflow is an independent project and is not affiliated with, endorsed by, or 
 
 MIT
 
+
+### Chat context and Live
+
+Paste an image into chat or fork a user message with its attachments. In **Settings > General**, choose how many prior messages to send and optionally let Gemini Decisions or Jev add skills, OKF bundles and MCP servers per turn. In Live, select a microphone, search a RAG index independently of file access, or allow Markdown note creation and appending. Gemini Live also offers Google Search and extended-thinking levels.
 
 ## MCP permissions and read-only tools
 
