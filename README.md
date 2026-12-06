@@ -1,9 +1,5 @@
 # kiokuflow
 
-[Brand and domain migration](docs/architecture/rebranding.md)
-
-**Read your documents, mark them up, and ask your chosen AI about them — all inside your own Google Drive.**
-
 Open a PDF, EPUB, or Markdown note from your Drive, highlight a passage, and pin a memo to it. Highlights, memos, dashboards, chat history, and workflows are all plain files in *your* Drive — so the AI can read every one of them, and you can walk away with everything at any time. RAG stores searchable excerpts and embeddings on local disk when self-hosted, or in Firestore on the paid hosted service. Self-hostable.
 
 **[Try kiokuflow at kiokuflow.net →](https://kiokuflow.net)** · [日本語版 README](./README_ja.md)
