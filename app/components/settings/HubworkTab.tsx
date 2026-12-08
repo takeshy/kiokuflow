@@ -177,7 +177,6 @@ export function HubworkTab({ settings, rootFolderId: _rootFolderId, isCallback }
   const litePlanFeatures = [
     t("settings.hubwork.featureInteractionsApiChat"),
     t("settings.hubwork.featurePdfGeneration"),
-    t("settings.hubwork.featureExternalSyncToken"),
     t("settings.hubwork.featureTempUploadUrl"),
     t("settings.hubwork.featureMaxFileSize5gb"),
   ];

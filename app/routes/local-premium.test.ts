@@ -68,7 +68,7 @@ test("local mode skips hosted schedules and Kakeratta Timeline sync even with sa
   assert.equal(result.disabled, true);
 });
 
-test("local external sync token export is Premium and runtime flags never enter Drive settings", async t => {
+test("local external sync token export works and runtime flags never enter Drive settings", async t => {
   local(t);
   let written: Record<string, unknown> | undefined;
   t.mock.method(globalThis, "fetch", async (input: unknown, init: RequestInit = {}) => {

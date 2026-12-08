@@ -129,7 +129,8 @@ kiokuflow は MIT ライセンスで、自分のAIプロバイダーのキーで
 |---|---|---|---|---|
 | 基本の読書・編集・ダッシュボード・チャット | ✓ | ✓ | ✓ | ✓ |
 | アップロード上限 | 1ファイル20 MB | 1ファイル5 GB | 1ファイル5 GB | 1ファイル5 GB |
-| PDF 生成・外部同期トークン・一時編集 URL | — | ✓ | ✓ | ✓ |
+| 外部同期トークン（Obsidian / Desktop） | ✓ | ✓ | ✓ | ✓ |
+| PDF 生成・一時編集 URL | — | ✓ | ✓ | ✓ |
 | Firestore hybrid RAG・RAGごとのTop K・任意のJev／Geminiリランキング | — | ✓ | ✓ | ✓ |
 | Interactions API チャット | — | ✓ | ✓ | ✓ |
 | [Kakeratta の担当への回答](docs/integrations/kakeratta.md) | kiokuflow の画面を開いている間 | 画面を閉じても動作 | 画面を閉じても動作 | 画面を閉じても動作（個人 Drive） |
