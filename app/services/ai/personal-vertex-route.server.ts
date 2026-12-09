@@ -24,7 +24,7 @@ import {
   DRIVE_SEARCH_TOOL_NAMES,
   executeDriveTool,
 } from "../drive-tools.server";
-import { getMcpToolDefinitions, executeMcpTool } from "../mcp-tools.server";
+import { getMcpToolDefinitions, mcpModelResult, executeMcpTool } from "../mcp-tools.server";
 import {
   GEMINI_REASONING_EFFORTS,
   getDriveToolModeConstraint,
@@ -341,7 +341,7 @@ export async function handlePersonalVertexChatAction(
           if (result.mcpApp) {
             sendChunk({ type: "mcp_app", mcpApp: result.mcpApp });
           }
-          return result.textResult;
+          return mcpModelResult(result);
         }
 
         return { error: `Unknown tool: ${name}` };

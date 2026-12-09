@@ -152,3 +152,20 @@ test("long MCP tool names use stable API aliases while the executor receives the
   assert.equal(executed, name);
   assert.equal(chunks.find((chunk) => chunk.type === "tool_call")?.toolCall?.name, name);
 });
+
+test("MCP images reach the chat display and the next request while history keeps the caption", async t => {
+  const name = "mcp_maps_preview";
+  const requests: Record<string, unknown>[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    requests.push(JSON.parse(String(init.body)));
+    return requests.length === 1 ? stream([completed([{ type: "function_call", call_id: "map", name, arguments: "{}" }])]) : stream([completed()]);
+  });
+  const images = [{ mimeType: "image/png", data: "cG5n" }, { mimeType: "image/jpeg", data: "anBn" }];
+  const chunks = await collect(openAIChatWithToolsStream("gpt-6.1-sol", messages, [{ ...tool, name }], undefined, async () => ({ textResult: "Map", mcpImages: images })));
+  assert.deepEqual(chunks.filter(chunk => chunk.type === "image_generated").map(chunk => chunk.generatedImage), images);
+  assert.equal(chunks.find(chunk => chunk.type === "tool_result")?.toolResult?.result, "Map");
+  const input = requests[1].input as Record<string, unknown>[];
+  assert.equal(input.at(-2)?.output, JSON.stringify("Map"));
+  assert.deepEqual((input.at(-1)?.content as Record<string, unknown>[]).map(part => part.image_url),
+    ["data:image/png;base64,cG5n", "data:image/jpeg;base64,anBn"]);
+});

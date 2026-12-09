@@ -109,7 +109,7 @@ async function rerankBatch<T extends JevCandidate>(query: string, candidates: T[
   try { return await Promise.race([work(), deadline]); } finally { clearTimeout(timer!); controller.abort(); }
 }
 
-export async function searchAndRerankRag<T extends JevCandidate>(options: {
+export async function searchAndRerankRag<T extends JevCandidate & { retrievalSource?: string }>(options: {
   query: string; topK: number; untilMatch: boolean; provider: RerankProvider; config: RerankConfig | null;
   search: (limit: number) => Promise<T[]>; accept?: (candidate: T) => boolean; resolveContent?: JevContentResolver<T>; signal?: AbortSignal;
 }) {
@@ -138,7 +138,8 @@ export async function searchAndRerankRag<T extends JevCandidate>(options: {
         }
       }
       if (!repeat) return finish(batch.results, judgedCount, true);
-      const answers = batch.results.filter(result => result.rerankScore !== undefined && result.rerankScore >= 2);
+      const answers = batch.results.filter(result => result.rerankScore !== undefined && result.rerankScore >=
+        (result.retrievalSource === "bm25" || result.retrievalSource === "both" ? 1 : 2));
       if (answers.length) return finish(answers, judgedCount, true);
     } catch (error) {
       options.signal?.throwIfAborted();
@@ -147,6 +148,6 @@ export async function searchAndRerankRag<T extends JevCandidate>(options: {
     }
   }
   const limited = raw.length >= MAX_RAG_CANDIDATES;
-  if (limited) warnings.push("Reached the 1000-candidate search limit without a relevance score of at least 2/3.");
+  if (limited) warnings.push("Reached the 1000-candidate search limit without a qualifying relevance score.");
   return finish([], judgedCount, true, limited);
 }

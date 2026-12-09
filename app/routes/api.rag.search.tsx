@@ -57,7 +57,7 @@ export async function action({ request }: Route.ActionArgs) {
     const ctx = await requireProjectAccess(request, projectId, "viewer", { isMutation: true });
     const { tokens, setCookieHeader } = await getValidTokens(request, await requireAuth(request));
     const result = await retrieveProjectRag(ctx, tokens, ragSettingName, query.trim(), { topK, jevFilter, rerankProvider, hybridSearch, searchUntilMatch, signal: request.signal });
-    const response = json({ ...result, results: result.results.map(chunk => ({ ...serializeChunk(chunk), distance: chunk.distance, retrievalScore: chunk.retrievalScore, retrievalSource: chunk.retrievalSource, rerankScore: chunk.rerankScore, rerankSkippedReason: chunk.rerankSkippedReason, jevVerified: chunk.jevVerified })) });
+    const response = json({ ...result, results: result.results.map(chunk => ({ ...serializeChunk(chunk), distance: chunk.distance, retrievalMetric: chunk.retrievalMetric, retrievalScore: chunk.retrievalScore, retrievalSource: chunk.retrievalSource, rerankScore: chunk.rerankScore, rerankSkippedReason: chunk.rerankSkippedReason, jevVerified: chunk.jevVerified })) });
     if (setCookieHeader) response.headers.set("Set-Cookie", setCookieHeader);
     return response;
   } catch (e) {

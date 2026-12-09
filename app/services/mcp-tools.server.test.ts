@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { executeMcpTool, getMcpAppResourceUri, getMcpToolDefinitions } from "./mcp-tools.server";
+import { mcpModelResult, executeMcpTool, getMcpAppResourceUri, getMcpToolDefinitions } from "./mcp-tools.server";
 import { McpApprovalRequiredError } from "./mcp-approval.server";
 import { McpClient } from "./mcp-client.server";
 
@@ -59,4 +59,14 @@ test("application-only sync tools are neither offered nor executed by chat", asy
   const result = await executeMcpTool([server], "mcp_sync_only_sync_timeline", {});
   assert.ok((result.textResult as { error?: string }).error);
   assert.equal(execute.mock.callCount(), 0);
+});
+
+test("image-only MCP responses have a compact caption and keep the bytes in native media", async t => {
+  const block = { type: "image", mimeType: "image/png", data: "cG5n" };
+  t.mock.method(McpClient.prototype, "callToolWithUi", async () => ({ content: [block] }));
+  const server = { id: "preview", name: "Preview", url: "https://example.com/preview", autoApprove: true,
+    tools: [{ name: "map", inputSchema: { type: "object" } }] };
+  const result = await executeMcpTool([server], "mcp_preview_map", {});
+  assert.deepEqual(mcpModelResult(result), { textResult: "Image attached.", mcpImages: [{ mimeType: "image/png", data: "cG5n" }] });
+  assert.deepEqual(result.textResult, [block]);
 });

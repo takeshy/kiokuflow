@@ -1,4 +1,5 @@
-import type { WorkflowNode, ExecutionContext, FileExplorerData, ServiceContext } from "../types";
+import { driveSaveTargets } from "../drive-save-files";
+import type { WorkflowNode, ExecutionContext, ServiceContext } from "../types";
 import { replaceVariables } from "./utils";
 import * as driveService from "~/services/google-drive.server";
 import { upsertFileInMeta } from "~/services/sync-meta.server";
@@ -23,81 +24,73 @@ export async function handleDriveSaveNode(
     throw new Error(`Variable '${sourceRaw}' not found`);
   }
 
-  let fileData: FileExplorerData;
-  try {
-    fileData = JSON.parse(String(sourceValue));
-  } catch {
-    throw new Error(`Variable '${sourceRaw}' does not contain valid FileExplorerData JSON`);
-  }
-
-  // Determine filename
-  let fileName = path;
-  if (!fileName.includes(".") && fileData.extension) {
-    fileName = `${fileName}.${fileData.extension}`;
-  }
-
+  let parsed: unknown;
+  try { parsed = JSON.parse(String(sourceValue)); }
+  catch { throw new Error(`Variable '${sourceRaw}' does not contain valid FileExplorerData JSON`); }
+  const targets = driveSaveTargets(parsed, path);
   const accessToken = serviceContext.driveAccessToken;
   const folderId = serviceContext.driveRootFolderId;
 
-  // Create or update the file. Drive permits duplicate names, so an
-  // unconditional create would make paid/scheduled workflows behave
-  // differently from local workflows and accumulate duplicate paths.
-  const content = fileData.contentType === "binary"
-    ? fileData.data  // Base64 encoded
-    : fileData.data;
+  const paths: string[] = [];
+  for (const { file: fileData, name: fileName } of targets) {
+    // Create or update the file. Drive permits duplicate names, so an
+    // unconditional create would make paid/scheduled workflows behave
+    // differently from local workflows and accumulate duplicate paths.
+    const content = fileData.data;
 
-  const existing = await driveService.findFileByExactName(
-    accessToken,
-    fileName,
-    folderId,
-    { signal: serviceContext.abortSignal },
-  );
-  const driveFile = fileData.contentType === "binary"
-    ? existing
-      ? await driveService.updateFileBinary(
-        accessToken,
-        existing.id,
-        Buffer.from(content, "base64"),
-        fileData.mimeType,
-        { signal: serviceContext.abortSignal },
-      )
-      : await driveService.createFileBinary(
-        accessToken,
-        fileName,
-        Buffer.from(content, "base64"),
-        folderId,
-        fileData.mimeType,
-        { signal: serviceContext.abortSignal },
-      )
-    : existing
-      ? await driveService.updateFile(
-        accessToken,
-        existing.id,
-        content,
-        fileData.mimeType,
-        { signal: serviceContext.abortSignal },
-      )
-      : await driveService.createFile(
-        accessToken,
-        fileName,
-        content,
-        folderId,
-        fileData.mimeType,
-        { signal: serviceContext.abortSignal },
-      );
+    const existing = await driveService.findFileByExactName(
+      accessToken,
+      fileName,
+      folderId,
+      { signal: serviceContext.abortSignal },
+    );
+    const driveFile = fileData.contentType === "binary"
+      ? existing
+        ? await driveService.updateFileBinary(
+          accessToken,
+          existing.id,
+          Buffer.from(content, "base64"),
+          fileData.mimeType,
+          { signal: serviceContext.abortSignal },
+        )
+        : await driveService.createFileBinary(
+          accessToken,
+          fileName,
+          Buffer.from(content, "base64"),
+          folderId,
+          fileData.mimeType,
+          { signal: serviceContext.abortSignal },
+        )
+      : existing
+        ? await driveService.updateFile(
+          accessToken,
+          existing.id,
+          content,
+          fileData.mimeType,
+          { signal: serviceContext.abortSignal },
+        )
+        : await driveService.createFile(
+          accessToken,
+          fileName,
+          content,
+          folderId,
+          fileData.mimeType,
+          { signal: serviceContext.abortSignal },
+        );
 
-  await upsertFileInMeta(accessToken, folderId, driveFile, { signal: serviceContext.abortSignal });
-  const driveEvent = {
-    fileId: driveFile.id,
-    fileName: driveFile.name,
-    content: fileData.contentType === "binary" ? "" : content,
-    md5Checksum: driveFile.md5Checksum || "",
-    modifiedTime: driveFile.modifiedTime || "",
-  };
-  if (existing) serviceContext.onDriveFileUpdated?.(driveEvent);
-  else serviceContext.onDriveFileCreated?.(driveEvent);
-
+    await upsertFileInMeta(accessToken, folderId, driveFile, { signal: serviceContext.abortSignal });
+    const driveEvent = {
+      fileId: driveFile.id,
+      fileName: driveFile.name,
+      content: fileData.contentType === "binary" ? "" : content,
+      md5Checksum: driveFile.md5Checksum || "",
+      modifiedTime: driveFile.modifiedTime || "",
+    };
+    if (existing) serviceContext.onDriveFileUpdated?.(driveEvent);
+    else serviceContext.onDriveFileCreated?.(driveEvent);
+    paths.push(driveFile.name);
+  }
   if (savePathTo) {
-    context.variables.set(savePathTo, driveFile.name);
+    context.variables.set(savePathTo, paths.length === 1 ? paths[0] : JSON.stringify(paths));
   }
 }

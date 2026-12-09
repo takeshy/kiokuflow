@@ -259,7 +259,7 @@ export async function retrievePersonalRagForChat(tokens: Parameters<typeof retri
 export async function retrievePersonalRag(tokens: Pick<SessionTokens, "rootFolderId" | "accessToken" | "geminiApiKey" | "openaiApiKey" | "jevApiKey" | "compatibleApiKeys">, storeIds: string[], query: string, topK?: number, overrides: RagSearchOverrides = {}) {
   await assertRagAccess(tokens.rootFolderId);
   const settings = await getSettings(tokens.accessToken, tokens.rootFolderId);
-  const hits: ({ source: string; text: string; distance: number; retrievalScore?: number; retrievalSource?: string; jevVerified?: boolean } & RerankMetadata)[] = [];
+  const hits: ({ source: string; text: string; distance: number; retrievalMetric?: string; retrievalScore?: number; retrievalSource?: string; jevVerified?: boolean } & RerankMetadata)[] = [];
   const warnings: string[] = [];
   let candidateLimitReached = false;
   let uncheckedCount = 0;
@@ -293,7 +293,7 @@ export async function retrievePersonalRag(tokens: Pick<SessionTokens, "rootFolde
     candidateLimitReached ||= result.candidateLimitReached;
     uncheckedCount += result.uncheckedIds.length; judgedCount += result.judgedCount; jevFiltered ||= result.jevFiltered;
     warnings.push(...result.warnings);
-    for (const hit of result.results) hits.push({ source: hit.docPath, text: hit.text, distance: hit.distance, retrievalScore: hit.retrievalScore, retrievalSource: hit.retrievalSource, rerankScore: hit.rerankScore, rerankSkippedReason: hit.rerankSkippedReason, ...(result.jevFiltered ? { jevVerified: !result.uncheckedIds.includes(hit.chunkId) } : {}) });
+    for (const hit of result.results) hits.push({ source: hit.docPath, text: hit.text, distance: hit.distance, retrievalMetric: hit.retrievalMetric, retrievalScore: hit.retrievalScore, retrievalSource: hit.retrievalSource, rerankScore: hit.rerankScore, rerankSkippedReason: hit.rerankSkippedReason, ...(result.jevFiltered ? { jevVerified: !result.uncheckedIds.includes(hit.chunkId) } : {}) });
   }
   // Per-index ranking includes protected media positions; do not undo it with a
   // global vector-distance sort after reranking.

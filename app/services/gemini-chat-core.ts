@@ -1,3 +1,4 @@
+import { geminiMcpResponse, mcpImagesForCall, mcpImageChunks } from "~/services/mcp-media";
 // Gemini chat core - browser-safe functions extracted from gemini-chat.server.ts
 //
 // This module contains pure logic that depends only on @google/genai and types.
@@ -741,6 +742,13 @@ export async function* chatWithToolsStream(
 
           const result = await executeToolCall(fc.name, fc.args);
 
+          const media = mcpImagesForCall(fc.name, result);
+          if (media) {
+            yield* mcpImageChunks(media);
+            yield { type: "tool_result", toolResult: { toolCallId: toolCall.id, result: media.textResult } };
+            functionResponseParts.push(geminiMcpResponse(fc.name, toolCall.id, media));
+            continue;
+          }
           if (isDriveToolMediaResult(result)) {
             yield {
               type: "tool_result",

@@ -1,3 +1,4 @@
+import { base64Encode } from "~/utils/base64";
 import { loadRagContext } from "~/services/rag-context";
 import { fetchWithMcpApproval } from "~/hooks/mcp-approval-client";
 import { isReadOnlyDriveTool } from "~/services/drive-tool-definitions";
@@ -213,43 +214,46 @@ export async function handleCommandNodeLocal(
       const val = context.variables.get(varName);
       if (!val || typeof val !== "string") continue;
       try {
-        const fileData: FileExplorerData = JSON.parse(val);
-        // If FileExplorerData has an id but no data, read from IndexedDB
-        if (!fileData.data && fileData.id) {
-          try {
-            const fileMeta = meta?.files[fileData.id];
-            fileData.data = await readFileBinaryLocal(fileData.id);
-            if (!fileData.mimeType || fileData.mimeType === "application/octet-stream") {
-              const ext = (fileData.extension || "").toLowerCase();
-              const mimeMap: Record<string, string> = {
-                canvas: "application/json",
-                png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
-                gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
-                pdf: "application/pdf",
-                mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
-                aac: "audio/aac", m4a: "audio/mp4", opus: "audio/opus", ogg: "audio/ogg",
-                mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
-                avi: "video/x-msvideo", mkv: "video/x-matroska",
-              };
-              fileData.mimeType = mimeMap[ext] || fileMeta?.mimeType || "application/octet-stream";
+        const parsed: FileExplorerData | FileExplorerData[] = JSON.parse(val);
+        for (const fileData of Array.isArray(parsed) ? parsed : [parsed]) {
+          const encodeText = fileData.contentType === "text" && !!fileData.data;
+          // If FileExplorerData has an id but no data, read from IndexedDB
+          if (!fileData.data && fileData.id) {
+            try {
+              const fileMeta = meta?.files[fileData.id];
+              fileData.data = await readFileBinaryLocal(fileData.id);
+              if (!fileData.mimeType || fileData.mimeType === "application/octet-stream") {
+                const ext = (fileData.extension || "").toLowerCase();
+                const mimeMap: Record<string, string> = {
+                  canvas: "application/json",
+                  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+                  gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+                  pdf: "application/pdf",
+                  mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
+                  aac: "audio/aac", m4a: "audio/mp4", opus: "audio/opus", ogg: "audio/ogg",
+                  mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+                  avi: "video/x-msvideo", mkv: "video/x-matroska",
+                };
+                fileData.mimeType = mimeMap[ext] || fileMeta?.mimeType || "application/octet-stream";
+              }
+            } catch {
+              // Cache miss, skip this attachment
+              continue;
             }
-          } catch {
-            // Cache miss, skip this attachment
-            continue;
           }
-        }
-        if (fileData.data && fileData.mimeType) {
-          const attachType = fileData.mimeType.startsWith("image/") ? "image"
-            : fileData.mimeType === "application/pdf" ? "pdf"
-            : fileData.mimeType.startsWith("audio/") ? "audio"
-            : fileData.mimeType.startsWith("video/") ? "video"
-            : "text";
-          attachments.push({
-            name: fileData.basename || fileData.name || "file",
-            type: attachType,
-            mimeType: fileData.mimeType,
-            data: fileData.data,
-          });
+          if (fileData.data && fileData.mimeType) {
+            const attachType = fileData.mimeType.startsWith("image/") ? "image"
+              : fileData.mimeType === "application/pdf" ? "pdf"
+              : fileData.mimeType.startsWith("audio/") ? "audio"
+              : fileData.mimeType.startsWith("video/") ? "video"
+              : "text";
+            attachments.push({
+              name: fileData.basename || fileData.name || "file",
+              type: attachType,
+              mimeType: fileData.mimeType,
+              data: encodeText ? base64Encode(new TextEncoder().encode(fileData.data)) : fileData.data,
+            });
+          }
         }
       } catch {
         if (abortSignal?.aborted) throw new Error("Execution cancelled");

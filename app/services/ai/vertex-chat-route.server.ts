@@ -15,7 +15,7 @@ import {
 } from "../user-settings-tenant.server";
 import { streamWithTools } from "../gemini-vertex.server";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES, executeStorageTool } from "../storage-tools.server";
-import { getMcpToolDefinitions, executeMcpTool } from "../mcp-tools.server";
+import { getMcpToolDefinitions, mcpModelResult, executeMcpTool } from "../mcp-tools.server";
 import { GEMINI_REASONING_EFFORTS, getDriveToolModeConstraint, getEnabledMcpServers, supportsWebSearch } from "~/types/settings";
 import type { ToolDefinition, McpServerConfig, ModelType } from "~/types/settings";
 import type { Message, StreamChunk } from "~/types/chat";
@@ -359,7 +359,7 @@ export async function handleVertexChatAction(
           if (result.mcpApp) {
             sendChunk({ type: "mcp_app", mcpApp: result.mcpApp });
           }
-          return result.textResult;
+          return mcpModelResult(result);
         }
 
         return { error: `Unknown tool: ${name}` };

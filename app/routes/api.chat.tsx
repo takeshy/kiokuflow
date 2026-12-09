@@ -12,7 +12,7 @@ import { getValidTokens } from "~/services/google-auth.server";
 import { getSettings, saveSettings } from "~/services/user-settings.server";
 import { chatWithToolsStream, generateImageStream } from "~/services/gemini-chat.server";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES, executeDriveTool } from "~/services/drive-tools.server";
-import { getMcpToolDefinitions, executeMcpTool } from "~/services/mcp-tools.server";
+import { getMcpToolDefinitions, mcpModelResult, executeMcpTool } from "~/services/mcp-tools.server";
 import { getDriveToolModeConstraint, getEnabledMcpServers, isImageGenerationModel, supportsWebSearch } from "~/types/settings";
 import type { ToolDefinition, McpServerConfig, ModelType } from "~/types/settings";
 import type { Message, StreamChunk } from "~/types/chat";
@@ -295,7 +295,7 @@ export async function action({ request }: Route.ActionArgs) {
           if (result.mcpApp) {
             sendChunk({ type: "mcp_app", mcpApp: result.mcpApp });
           }
-          return result.textResult;
+          return mcpModelResult(result);
         }
 
         return { error: `Unknown tool: ${name}` };

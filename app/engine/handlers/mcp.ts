@@ -4,7 +4,9 @@ import type { McpAppInfo } from "~/types/chat";
 import type { McpAppResult, McpAppUiResource, McpServerConfig } from "~/types/settings";
 import { deriveMcpServerId } from "~/types/settings";
 import { McpClient } from "~/services/mcp-client.server";
-import { getOrCreateClient } from "~/services/mcp-tools.server";
+import { inlineMcpImages } from "~/services/mcp-media";
+import { mcpOutputFile, mcpOutputFiles } from "../mcp-files";
+import { getMcpAppResourceUri, getOrCreateClient } from "~/services/mcp-tools.server";
 import { validateMcpServerUrl } from "~/services/url-validator.server";
 import { replaceVariables } from "./utils";
 
@@ -92,11 +94,21 @@ export async function handleMcpNode(
       ?.filter((c) => c.type === "text" && c.text)
       .map((c) => c.text)
       .join("\n");
+    if (callResult.isError) throw new Error(textParts || "MCP tool call failed.");
+    const { saveImageTo, saveFileTo } = node.properties;
+    const files = saveFileTo ? await mcpOutputFiles(callResult, uri =>
+      client.readResourceContents(uri, serviceContext.abortSignal)) : [];
+    if (saveFileTo) context.variables.set(saveFileTo, JSON.stringify(files.length === 1 ? files[0] : files));
+    if (saveImageTo) {
+      const images = inlineMcpImages(callResult).map((image, i) =>
+        mcpOutputFile({ mimeType: image.mimeType, blob: image.data }, `mcp-image-${i + 1}`));
+      context.variables.set(saveImageTo, JSON.stringify(images.length === 1 ? images[0] : images));
+    }
     const resultText = textParts
       || (callResult.structuredContent !== undefined
         ? JSON.stringify(callResult.structuredContent)
         : null)
-      || JSON.stringify(callResult.content);
+      || (saveImageTo || saveFileTo ? "" : JSON.stringify(callResult.content));
 
     if (saveTo) {
       context.variables.set(saveTo, resultText);
@@ -106,8 +118,8 @@ export async function handleMcpNode(
     const saveUiTo = node.properties["saveUiTo"];
     let mcpAppInfo: McpAppInfo | undefined;
 
-    if (callResult._meta?.ui?.resourceUri) {
-      const resourceUri = callResult._meta.ui.resourceUri;
+    const resourceUri = getMcpAppResourceUri(callResult._meta);
+    if (resourceUri) {
       const toolResult: McpAppResult = {
         content: callResult.content || [],
         structuredContent: callResult.structuredContent,

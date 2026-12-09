@@ -119,7 +119,7 @@ cp .env.example .env   # OAuth 認証情報と SESSION_SECRET を記入
 npm run dev            # http://localhost:8132
 ```
 
-必要なものは Node.js 24+、Google Cloud の OAuth クライアント、利用するAIプロバイダーの認証情報（または個人Vertex AIの前払い残高）です。RAGはGeminiまたはOpenAIのembeddingキーを設定・解除し、**設定 → RAG**でインデックスを作成・同期します。RAGごとにhybrid検索（標準ON）、Top K、リランキングのOFF（標準）／Jev／Gemini Decisions APIを選択できます。Geminiは解除済みGeminiキー、Jevは**AIプロバイダー → Jev**の直接キーまたはOpenRouterを使います。点数は0〜3で、「一致するまで検索」は40候補ずつ最大1,000候補を調べ、2/3点以上で停止します。採点失敗時は警告付きで元の検索結果を返し、採点できないメディアの順位を保持します。Cloud プロジェクトの作成、OAuth 同意画面、`drive.file` スコープの意味、環境変数、Docker / 本番ビルドまでの詳細な手順は **[docs/architecture/self-hosting.md](./docs/architecture/self-hosting.md)** にまとめてあります。
+必要なものは Node.js 24+、Google Cloud の OAuth クライアント、利用するAIプロバイダーの認証情報（または個人Vertex AIの前払い残高）です。RAGはGeminiまたはOpenAIのembeddingキーを設定・解除し、**設定 → RAG**でインデックスを作成・同期します。RAGごとにhybrid検索（標準ON）、Top K、リランキングのOFF（標準）／Jev／Gemini Decisions APIを選択できます。Geminiは解除済みGeminiキー、Jevは**AIプロバイダー → Jev**の直接キーまたはOpenRouterを使います。点数は0〜3で、「一致するまで検索」は40候補ずつ最大1,000候補を調べ、キーワード一致は1点以上、ベクトルのみは2点以上で停止します。採点失敗時は警告付きで元の検索結果を返し、採点できないメディアの順位を保持します。Cloud プロジェクトの作成、OAuth 同意画面、`drive.file` スコープの意味、環境変数、Docker / 本番ビルドまでの詳細な手順は **[docs/architecture/self-hosting.md](./docs/architecture/self-hosting.md)** にまとめてあります。
 
 ## プラン
 
@@ -198,6 +198,8 @@ MIT
 画像を貼り付けて送信でき、過去の質問は添付ごと新しいチャットで編集できます。「設定 → 一般」で毎回送る過去のメッセージ数を指定できます。Gemini Decisions または Jev を選ぶと、そのメッセージに合うスキル・OKF・MCP サーバーを追加します。Live ではマイクを選択でき、ファイルの参照、RAG 検索、Markdown ノートの作成・追記を個別に選べます。Gemini Live は Google 検索と拡張思考レベルの選択にも対応します。
 
 ## MCP の承認と read-only ツール
+
+MCPツールが返した画像はチャットに表示され、画像入力に対応したモデルが同じターンで読み取れます。ワークフローでは `mcp` ノードの `saveImageTo: photos` と次の `command` の `attachments: photos` で画像を渡せます。ファイルやリンク先のリソースは `saveFileTo: files` で受け取り、`drive-save` に `source: files` と `path: Exports/` を指定して保存できます。
 
 MCP ツールは初期状態では実行ごとに承認が必要です。承認画面でサーバー名・ツール名・実行引数を確認し、「今回だけ許可」「このツールを常に許可」「拒否」を選べます。画面を閉じた場合も拒否になります。サーバー設定の「常に承認」は初期状態ではオフです。オンにするとそのサーバーの全ツールを承認なしで実行できます。個別に許可したツールは設定の許可リストから削除できます。ワークフローの `command` / `mcp` ノードで `confirm: "false"` を指定すると、自動実行を含め、そのノードの MCP 承認を省略します。その後の MCP App 操作には通常のサーバー設定が適用されます。read-only モードでは組み込みの読み取り・一覧・検索のみが使え、タイムライン追記を含む書き込みは禁止されます。外部 MCP やスキル内のワークフローはそれぞれの権限設定に従います。接続テスト中は編集操作が無効になり、失敗時のエラーを確認して修正できます。
 

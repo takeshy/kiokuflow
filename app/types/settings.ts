@@ -142,10 +142,13 @@ export interface McpToolInfo {
 // MCP Apps types
 export interface McpAppContent {
   type: string;
+  uri?: string;
+  name?: string;
   text?: string;
   data?: string;
   mimeType?: string;
   resource?: {
+    blob?: string;
     uri: string;
     mimeType?: string;
     text?: string;

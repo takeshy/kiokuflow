@@ -136,7 +136,7 @@ Reranking assigns relevance scores from 0 to 3, separately from retrieval scores
 Top K (1–20, initially 5) limits final results. The initial pool contains at least
 40 candidates. Without repeat, one batch is scored and sorted; low scores are
 still shown. **Search until a match is found** scores successive groups of 40,
-returning scores of at least 2/3 from the first matching group, up to 1,000
+returning scores of at least 1/3 for keyword hits or 2/3 for vector-only hits from the first matching group, up to 1,000
 candidates. Query embedding and retrieval run once per index. Exhausting the
 candidates returns no matches; reaching the cap also produces a warning.
 

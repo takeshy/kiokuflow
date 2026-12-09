@@ -1,3 +1,4 @@
+import { base64Encode } from "~/utils/base64";
 import { getChatApiKey } from "~/types/settings";
 import { isReadOnlyDriveTool } from "~/services/drive-tool-definitions";
 import type { WorkflowNode, ExecutionContext, ServiceContext, FileExplorerData, PromptCallbacks } from "../types";
@@ -13,6 +14,7 @@ import {
 import {
   getMcpToolDefinitions,
   executeMcpTool,
+  mcpModelResult,
 } from "~/services/mcp-tools.server";
 import {
   getDefaultModelForPlan,
@@ -179,7 +181,7 @@ export async function handleCommandNode(
         node.properties["confirm"] === "false" ? async () => {} : serviceContext.mcpApproval
       );
       if (result.mcpApp) collectedMcpApps.push(result.mcpApp);
-      return result.textResult;
+      return mcpModelResult(result);
     }
     return { error: `Unknown tool: ${name}` };
   };
@@ -194,44 +196,47 @@ export async function handleCommandNode(
       const val = context.variables.get(varName);
       if (!val || typeof val !== "string") continue;
       try {
-        const fileData: FileExplorerData = JSON.parse(val);
-        // If FileExplorerData has an id but no data, read from Drive
-        if (!fileData.data && fileData.id && serviceContext.driveAccessToken) {
-          const res = await readFileRaw(
-            serviceContext.driveAccessToken,
-            fileData.id,
-            { signal: serviceContext.abortSignal }
-          );
-          const buffer = await res.arrayBuffer();
-          fileData.data = Buffer.from(buffer).toString("base64");
-          // Infer mimeType from extension if generic
-          if (!fileData.mimeType || fileData.mimeType === "application/octet-stream") {
-            const ext = (fileData.extension || "").toLowerCase();
-            const mimeMap: Record<string, string> = {
-              canvas: "application/json",
-              png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
-              gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
-              pdf: "application/pdf",
-              mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
-              aac: "audio/aac", m4a: "audio/mp4", opus: "audio/opus", ogg: "audio/ogg",
-              mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
-              avi: "video/x-msvideo", mkv: "video/x-matroska",
-            };
-            fileData.mimeType = mimeMap[ext] || "application/octet-stream";
+        const parsed: FileExplorerData | FileExplorerData[] = JSON.parse(val);
+        for (const fileData of Array.isArray(parsed) ? parsed : [parsed]) {
+          const encodeText = fileData.contentType === "text" && !!fileData.data;
+          // If FileExplorerData has an id but no data, read from Drive
+          if (!fileData.data && fileData.id && serviceContext.driveAccessToken) {
+            const res = await readFileRaw(
+              serviceContext.driveAccessToken,
+              fileData.id,
+              { signal: serviceContext.abortSignal }
+            );
+            const buffer = await res.arrayBuffer();
+            fileData.data = Buffer.from(buffer).toString("base64");
+            // Infer mimeType from extension if generic
+            if (!fileData.mimeType || fileData.mimeType === "application/octet-stream") {
+              const ext = (fileData.extension || "").toLowerCase();
+              const mimeMap: Record<string, string> = {
+                canvas: "application/json",
+                png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg",
+                gif: "image/gif", webp: "image/webp", svg: "image/svg+xml",
+                pdf: "application/pdf",
+                mp3: "audio/mpeg", wav: "audio/wav", flac: "audio/flac",
+                aac: "audio/aac", m4a: "audio/mp4", opus: "audio/opus", ogg: "audio/ogg",
+                mp4: "video/mp4", webm: "video/webm", mov: "video/quicktime",
+                avi: "video/x-msvideo", mkv: "video/x-matroska",
+              };
+              fileData.mimeType = mimeMap[ext] || "application/octet-stream";
+            }
           }
-        }
-        if (fileData.data && fileData.mimeType) {
-          const attachType = fileData.mimeType.startsWith("image/") ? "image"
-            : fileData.mimeType === "application/pdf" ? "pdf"
-            : fileData.mimeType.startsWith("audio/") ? "audio"
-            : fileData.mimeType.startsWith("video/") ? "video"
-            : "text";
-          attachments.push({
-            name: fileData.basename || fileData.name || "file",
-            type: attachType,
-            mimeType: fileData.mimeType,
-            data: fileData.data,
-          });
+          if (fileData.data && fileData.mimeType) {
+            const attachType = fileData.mimeType.startsWith("image/") ? "image"
+              : fileData.mimeType === "application/pdf" ? "pdf"
+              : fileData.mimeType.startsWith("audio/") ? "audio"
+              : fileData.mimeType.startsWith("video/") ? "video"
+              : "text";
+            attachments.push({
+              name: fileData.basename || fileData.name || "file",
+              type: attachType,
+              mimeType: fileData.mimeType,
+              data: encodeText ? base64Encode(new TextEncoder().encode(fileData.data)) : fileData.data,
+            });
+          }
         }
       } catch {
         if (serviceContext.abortSignal?.aborted) {

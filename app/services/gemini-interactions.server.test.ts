@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildGenerationConfig, buildInteractionsTools, streamInteraction } from "./gemini-interactions.server";
+import { buildGenerationConfig, buildToolResultInput, buildInteractionsTools, streamInteraction } from "./gemini-interactions.server";
 import { GEMINI_4_NEON, type ToolDefinition } from "~/types/settings";
 
 const functionTool: ToolDefinition = {
@@ -82,4 +82,12 @@ test("Gemini 4 Neon streams continued responses and reports combined token costs
   assert.equal(done?.usage?.outputTokens, 40);
   assert.equal(done?.usage?.thinkingTokens, 20);
   assert.ok(Math.abs((done?.usage?.totalCost ?? 0) - 0.001272) < 1e-12);
+});
+
+test("Interactions resumes MCP calls with text and native image parts", () => {
+  const media = { textResult: "preview", mcpImages: [{ mimeType: "image/png", data: "cG5n" }] };
+  assert.deepEqual(buildToolResultInput([{ name: "mcp_test_preview", callId: "map", result: media }]), [
+    { type: "function_result", name: "mcp_test_preview", call_id: "map",
+      result: [{ type: "text", text: "preview" }, { type: "image", mime_type: "image/png", data: "cG5n" }] },
+  ]);
 });

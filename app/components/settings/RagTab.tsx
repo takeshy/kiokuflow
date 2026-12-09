@@ -696,8 +696,8 @@ export function RagTab({
                       current.rerankProvider !== "off" && (
                         <p className="text-xs text-gray-500">
                           {ja
-                            ? "関連度を0〜3点で採点します。繰り返し検索は40件ずつ最大1,000候補を調べ、2点以上で停止します。失敗時は警告付きで元の結果を返します。"
-                            : "Relevance is scored from 0 to 3. Repeat checks batches of 40, up to 1,000 candidates, until a score of at least 2. Failures return original results with a warning."}
+                            ? "関連度を0〜3点で採点します。繰り返し検索は40件ずつ最大1,000候補を調べ、キーワード一致は1点以上、ベクトルのみは2点以上で停止します。失敗時は警告付きで元の結果を返します。"
+                            : "Relevance is scored from 0 to 3. Repeat checks batches of 40, up to 1,000 candidates, until a keyword hit reaches 1/3 or a vector-only hit reaches 2/3. Failures return original results with a warning."}
                         </p>
                       )}
                   </section>

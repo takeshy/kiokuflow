@@ -40,7 +40,13 @@ export async function action({ request }: Route.ActionArgs) {
     if (mode === "rag") {
       if (!ragStoreIds?.length) return Response.json({ error: "Choose a RAG index" }, { status: 400, headers });
       const rag = await retrievePersonalRag(validTokens, ragStoreIds, query, topK, { ...parsed.data, signal: request.signal });
-      return Response.json({ mode: "rag", warnings: rag.warnings, jevFiltered: rag.jevFiltered, judgedCount: rag.judgedCount, uncheckedCount: rag.uncheckedCount, candidateLimitReached: rag.candidateLimitReached, results: rag.sources.map((title) => ({ title, retrievalScore: Math.max(...rag.contexts.filter(context => context.source === title).map(context => context.retrievalScore ?? 1 - context.distance)), rerankScore: rag.contexts.find(context => context.source === title && context.rerankScore !== undefined)?.rerankScore, rerankSkippedReason: rag.contexts.find(context => context.source === title && context.rerankSkippedReason)?.rerankSkippedReason, retrievalSource: rag.contexts.find(context => context.source === title)?.retrievalSource, jevVerified: rag.jevFiltered ? rag.contexts.filter(context => context.source === title).every(context => context.jevVerified === true) : undefined, snippet: rag.contexts.filter(context => context.source === title).map(context => context.text).join("\n\n") })), aiText: rag.contexts.map((context) => `[${context.source}]\n${context.text}`).join("\n\n") }, { headers });
+      return Response.json({ mode: "rag", warnings: rag.warnings, jevFiltered: rag.jevFiltered, judgedCount: rag.judgedCount, uncheckedCount: rag.uncheckedCount, candidateLimitReached: rag.candidateLimitReached, results: rag.sources.map(title => {
+        const hits = rag.contexts.filter(context => context.source === title);
+        const best = hits.reduce((first, hit) => (hit.retrievalScore ?? 1 - hit.distance) > (first.retrievalScore ?? 1 - first.distance) ? hit : first);
+        return { title, retrievalScore: best.retrievalScore ?? 1 - best.distance, retrievalMetric: best.retrievalMetric, retrievalSource: best.retrievalSource,
+          rerankScore: hits.find(hit => hit.rerankScore !== undefined)?.rerankScore, rerankSkippedReason: hits.find(hit => hit.rerankSkippedReason)?.rerankSkippedReason,
+          jevVerified: rag.jevFiltered ? hits.every(hit => hit.jevVerified === true) : undefined, snippet: hits.map(hit => hit.text).join("\n\n") };
+      }), aiText: rag.contexts.map((context) => `[${context.source}]\n${context.text}`).join("\n\n") }, { headers });
     }
 
     if (mode === "drive") {

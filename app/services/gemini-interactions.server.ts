@@ -1,3 +1,4 @@
+import { mcpImagesForCall } from "~/services/mcp-media";
 /**
  * Gemini Interactions API wrapper (server-only).
  *
@@ -326,12 +327,18 @@ function serializeToolResult(value: unknown): string {
 }
 
 export function buildToolResultInput(toolResults: ToolResultInput[]): Interactions.Step[] {
-  return toolResults.map((tr) => ({
-    type: "function_result" as const,
-    call_id: tr.callId,
-    name: tr.name,
-    result: serializeToolResult(tr.result),
-  } as Interactions.Step));
+  return toolResults.map((tr) => {
+    const media = mcpImagesForCall(tr.name, tr.result);
+    return {
+      type: "function_result" as const,
+      call_id: tr.callId,
+      name: tr.name,
+      result: media ? [
+        { type: "text", text: serializeToolResult(media.textResult) },
+        ...media.mcpImages.map(image => ({ type: "image", data: image.data, mime_type: image.mimeType })),
+      ] : serializeToolResult(tr.result),
+    } as Interactions.Step;
+  });
 }
 
 // ---------------------------------------------------------------------------

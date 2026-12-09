@@ -1,3 +1,4 @@
+import { driveSaveTargets, parseLocalSaveSource } from "../drive-save-files";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { handleMcpNode } from "./mcp";
@@ -127,4 +128,43 @@ test("workflow MCP requires approval before sending tools/call; rejection sends 
     await assert.rejects(handleMcpNode(node, context, { ...service, mcpApproval: async () => { throw new Error("denied"); } }), /denied/);
     assert.equal(requests, 0);
   } finally { globalThis.fetch = originalFetch; }
+});
+
+test("MCP workflow exports images and linked files through the approved server", async t => {
+  const methods: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(String(url), "https://mcp.example/export");
+    const rpc = JSON.parse(String(init.body));
+    methods.push(rpc.method);
+    const result = rpc.method === "server/discover" ? { supportedVersions: ["2026-07-28"] }
+      : rpc.method === "resources/read" ? { contents: [{ uri: rpc.params.uri, blob: "cGRm" }] }
+      : { content: [
+        { type: "image", mimeType: "image/png", data: "cG5n" },
+        { type: "image", mimeType: "image/jpeg", data: "anBn" },
+        { type: "resource_link", uri: "export://resource/1", mimeType: "application/pdf", name: "../report.pdf" },
+      ] };
+    return Response.json({ jsonrpc: "2.0", id: rpc.id, result });
+  });
+  const context: ExecutionContext = { variables: new Map(), logs: [] };
+  const properties = { url: "https://mcp.example/export", tool: "export", confirm: "false", saveImageTo: "photos", saveFileTo: "files", saveTo: "caption" };
+  await handleMcpNode({ type: "mcp", id: "export", properties }, context, { driveAccessToken: "", driveRootFolderId: "" });
+  assert.equal(context.variables.get("caption"), "");
+  const files = JSON.parse(String(context.variables.get("files")));
+  const images = JSON.parse(String(context.variables.get("photos")));
+  assert.deepEqual(images.map((image: {data: string}) => image.data), ["cG5n", "anBn"]);
+  assert.deepEqual(driveSaveTargets(files, "Exports/").map(target => target.name), ["Exports/mcp-file-1.png", "Exports/mcp-file-2.jpg", "Exports/report.pdf"]);
+  assert.equal(files[2].data, "cGRm");
+  assert.deepEqual(methods, ["server/discover", "tools/call", "resources/read"]);
+  assert.throws(() => driveSaveTargets(files, "one.png"), /directory/);
+  assert.throws(() => driveSaveTargets([files[0], files[0]], "Exports/"), /Duplicate/);
+});
+
+test("drive-save keeps ordinary JSON arrays as local text and accepts an empty export directory", () => {
+  for (const json of ['["row"]', "[1,2]"]) {
+    const targets = driveSaveTargets(parseLocalSaveSource(json, "rows.json"), "rows.json");
+    assert.equal(targets[0].file.data, json);
+  }
+  for (const path of ["Exports/", "existing.pdf"]) {
+    assert.deepEqual(driveSaveTargets(parseLocalSaveSource("[]", path), path), []);
+  }
 });

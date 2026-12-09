@@ -133,3 +133,11 @@ for (const provider of ["gemini", "jev"] as const) {
     }
   });
 }
+
+test("one point qualifies lexical and combined hits and avoids a second batch", async t => {
+  const request = t.mock.method(globalThis, "fetch", async (_: unknown, init?: RequestInit) => answers(init, () => 1));
+  const hits = Array.from({ length: 45 }, (_, i) => ({ ...candidate(i), retrievalSource: ["bm25", "both"][i] ?? "vector" }));
+  const result = await searchAndRerankRag({ ...options, untilMatch: true, search: async () => hits });
+  assert.deepEqual(result.results.map(hit => hit.chunkId), ["0", "1"]);
+  assert.equal(request.mock.callCount(), 1);
+});

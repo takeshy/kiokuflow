@@ -1,3 +1,4 @@
+import { driveSaveTargets, parseLocalSaveSource } from "../drive-save-files";
 /**
  * Local Drive node handlers (7 types).
  * All operations use IndexedDB cache via drive-local.ts.
@@ -322,38 +323,13 @@ export async function handleDriveSaveNodeLocal(
   const resolved = replaceVariables(sourceRaw, context);
   const sourceValue = context.variables.get(resolved) ?? resolved;
 
-  let fileData: FileExplorerData;
-  try {
-    const parsed = JSON.parse(String(sourceValue));
-    if (parsed && typeof parsed === "object" && "data" in parsed && "contentType" in parsed) {
-      fileData = parsed;
-    } else {
-      throw new Error("not FileExplorerData");
-    }
-  } catch {
-    // Fallback: treat source as plain text content
-    const ext = path.includes(".") ? path.split(".").pop() || "" : "";
-    fileData = {
-      path,
-      basename: path.split("/").pop() || path,
-      name: path.split("/").pop()?.replace(/\.[^.]+$/, "") || path,
-      extension: ext,
-      mimeType: ext === "html" ? "text/html" : ext === "yaml" || ext === "yml" ? "text/yaml" : ext === "json" ? "application/json" : "text/plain",
-      contentType: "text",
-      data: String(sourceValue),
-    };
-  }
-
-  let fileName = path;
-  if (!fileName.includes(".") && fileData.extension) {
-    fileName = `${fileName}.${fileData.extension}`;
-  }
+  const value = parseLocalSaveSource(String(sourceValue), path);
 
   // Check for companion _fileId variable (from drive-file-picker)
   const pathRaw = node.properties["path"] || "";
   let existingFileId: string | undefined;
   const fileVarMatch = pathRaw.trim().match(/^\{\{(\w+)\}\}$/);
-  if (fileVarMatch) {
+  if (fileVarMatch && !path.endsWith("/")) {
     const pickerFileId = context.variables.get(`${fileVarMatch[1]}_fileId`);
     if (pickerFileId && typeof pickerFileId === "string") {
       existingFileId = pickerFileId;
@@ -361,24 +337,26 @@ export async function handleDriveSaveNodeLocal(
   }
 
   const driveEvents: DriveEvent[] = [];
-  const content = fileData.data;
+  const targets = driveSaveTargets(value, path);
+  for (const { file: fileData, name: fileName } of targets) {
+    const content = fileData.data;
 
-  if (fileData.contentType === "binary") {
-    const result = await saveBinaryFileLocal(fileName, content, fileData.mimeType, { existingFileId });
-    driveEvents.push({
-      type: result.isNew ? "created" : "updated", fileId: result.fileId, fileName,
-      content: "", md5Checksum: "", modifiedTime: new Date().toISOString(),
-    });
-  } else {
-    const result = await writeFileLocal(fileName, content, { existingFileId });
-    driveEvents.push({
-      type: result.isNew ? "created" : "updated", fileId: result.fileId, fileName,
-      content, md5Checksum: "", modifiedTime: new Date().toISOString(),
-    });
+    if (fileData.contentType === "binary") {
+      const result = await saveBinaryFileLocal(fileName, content, fileData.mimeType, { existingFileId });
+      driveEvents.push({
+        type: result.isNew ? "created" : "updated", fileId: result.fileId, fileName,
+        content: "", md5Checksum: "", modifiedTime: new Date().toISOString(),
+      });
+    } else {
+      const result = await writeFileLocal(fileName, content, { existingFileId });
+      driveEvents.push({
+        type: result.isNew ? "created" : "updated", fileId: result.fileId, fileName,
+        content, md5Checksum: "", modifiedTime: new Date().toISOString(),
+      });
+    }
   }
-
   if (savePathTo) {
-    context.variables.set(savePathTo, fileName);
+    context.variables.set(savePathTo, targets.length === 1 ? targets[0].name : JSON.stringify(targets.map(target => target.name)));
   }
 
   return driveEvents;

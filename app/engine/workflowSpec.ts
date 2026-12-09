@@ -398,8 +398,8 @@ Example — load file without dialog (e.g., from a previous step):
 
 #### drive-save
 Save FileExplorerData (e.g., from HTTP download or image generation) to Drive.
-- **source** (required): Variable containing FileExplorerData JSON
-- **path** (required): Save path
+- **source** (required): Variable containing a file or list of files in FileExplorerData format
+- **path** (required): Save path or directory ending in / for a batch
 - **savePathTo** (optional): Variable for final saved path
 
 #### drive-delete
@@ -793,6 +793,8 @@ Call MCP server tool via HTTP (Streamable HTTP transport).
 - **args** (optional): JSON arguments
 - **headers** (optional): JSON headers for authentication
 - **saveTo** (optional): Variable for result text
+- **saveImageTo** (optional): Images for a later command node’s attachments
+- **saveFileTo** (optional): Inline files and resource links for drive-save. Use a path ending in / for a batch.
 - **saveUiTo** (optional): Variable for UI resource data (if server returns _meta.ui.resourceUri)
 
 `;
@@ -838,6 +840,8 @@ Call MCP server tool via HTTP (Streamable HTTP transport).
 - **args** (optional): JSON arguments
 - **headers** (optional): JSON headers for authentication
 - **saveTo** (optional): Variable for result text
+- **saveImageTo** (optional): Images for a later command node’s attachments
+- **saveFileTo** (optional): Inline files and resource links for drive-save. Use a path ending in / for a batch.
 - **saveUiTo** (optional): Variable for UI resource data (if server returns _meta.ui.resourceUri)
 
 Example:

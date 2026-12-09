@@ -8,7 +8,7 @@ import type { Route } from "./+types/api.workflow.mcp-proxy";
 import { requireAuth } from "~/services/session.server";
 import { getValidTokens } from "~/services/google-auth.server";
 import { getSettings } from "~/services/user-settings.server";
-import { getMcpToolDefinitions, executeMcpTool } from "~/services/mcp-tools.server";
+import { getMcpToolDefinitions, mcpModelResult, executeMcpTool } from "~/services/mcp-tools.server";
 import { getEnabledMcpServers, type McpServerConfig } from "~/types/settings";
 
 export async function action({ request }: Route.ActionArgs) {
@@ -71,7 +71,7 @@ export async function action({ request }: Route.ActionArgs) {
       try {
         const result = await executeMcpTool(enabledServers, toolName, args || {}, request.signal, body.skipMcpApproval === true ? async () => {} : explicitMcpApproval(body.mcpApprovalDecision, (server, tool) => rememberMcpTool(validTokens.accessToken, validTokens.rootFolderId, server, tool), body.mcpApprovedCall));
         return Response.json({
-          textResult: result.textResult,
+          textResult: mcpModelResult(result),
           mcpApp: result.mcpApp,
         }, { headers: responseHeaders });
       } catch (err) {

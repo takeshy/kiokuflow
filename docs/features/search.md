@@ -86,7 +86,7 @@ The content panel shows the selected RAG's Top K, a Hybrid search checkbox and
 one Reranking selector (OFF / Jev / Gemini Decisions API). The initial selection
 is OFF unless a provider was explicitly saved. Hybrid combines vector search and
 BM25 using RRF and can be turned off independently. Search until a match requires
-reranking and scores groups of 40 until a score reaches 2/3 (up to 1,000 candidates).
+reranking and scores groups of 40 until a keyword match reaches 1/3 or a vector-only match reaches 2/3 (up to 1,000 candidates).
 Top K limits returned results. Temporary panel choices do not change saved settings.
 
 Results expose `retrievalScore`, `retrievalSource` (`vector`, `bm25`, or `both`),

@@ -192,6 +192,8 @@ function getTypeSpecificPropertyDefs(type: WorkflowNodeType, context?: NodePrope
         { key: "args", label: "Arguments", required: false, multiline: true, placeholder: '{"key": "value"}' },
         { key: "headers", label: "Headers", required: false, multiline: true, placeholder: '{"Authorization": "Bearer ..."}' },
         { key: "saveTo", label: "Save To", required: false, placeholder: "mcpResult" },
+        { key: "saveImageTo", label: "Save Images To", required: false, placeholder: "photos" },
+        { key: "saveFileTo", label: "Save Files To", required: false, placeholder: "files" },
         { key: "saveUiTo", label: "Save UI To", required: false, placeholder: "mcpUi" },
       ];
     case "rag-sync":

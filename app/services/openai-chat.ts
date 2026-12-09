@@ -1,3 +1,4 @@
+import { mcpImagesForCall, mcpImageChunks } from "~/services/mcp-media";
 import type { Message, StreamChunk, StreamChunkUsage, WebSearchSource } from "~/types/chat";
 import type { ModelType, ToolDefinition, UserSettings } from "~/types/settings";
 import type { ChatWithToolsOptions } from "./gemini-chat-core";
@@ -178,7 +179,12 @@ export async function* openAIChatWithToolsStream(
             options.abortSignal?.throwIfAborted();
             result = { error: error instanceof Error ? error.message : String(error) };
           }
-          if (isDriveToolMediaResult(result)) {
+          const images = mcpImagesForCall(toolCall.name, result);
+          if (images) {
+            yield* mcpImageChunks(images);
+            mediaParts.push(...images.mcpImages.map(image => imagePart(image.mimeType, image.data)));
+            result = images.textResult;
+          } else if (isDriveToolMediaResult(result)) {
             const data = result.__mediaData;
             if (data.mimeType.startsWith("image/")) media = imagePart(data.mimeType, data.base64);
             else if (data.mimeType === "application/pdf") media = { type: "input_file", filename: data.fileName, file_data: `data:application/pdf;base64,${data.base64}` };

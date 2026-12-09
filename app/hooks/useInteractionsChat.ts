@@ -1,3 +1,4 @@
+import { mcpImageChunks, mcpImagesForCall } from "~/services/mcp-media";
 import { loadRagContext } from "~/services/rag-context";
 import { fetchWithMcpApproval, answerMcpApproval } from "~/hooks/mcp-approval-client";
 import { isReadOnlyDriveTool } from "~/services/drive-tool-definitions";
@@ -636,6 +637,13 @@ export async function* executeInteractionsChat(
         result = { error: err instanceof Error ? err.message : "Tool execution failed" };
       }
 
+      const media = mcpImagesForCall(fc.name, result);
+      if (media) {
+        yield* mcpImageChunks(media);
+        yield { type: "tool_result", toolResult: { toolCallId: fc.id, result: media.textResult } };
+        results.push({ callId: fc.id, name: fc.name, result: media });
+        continue;
+      }
       if (isDriveToolMediaResult(result)) {
         yield {
           type: "tool_result",

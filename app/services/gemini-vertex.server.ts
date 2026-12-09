@@ -1,3 +1,4 @@
+import { geminiMcpResponse, mcpImagesForCall, mcpImageChunks, openAiMcpImages } from "~/services/mcp-media";
 /**
  * Vertex-mode chat surface for gemihub.
  *
@@ -534,13 +535,18 @@ function messagesToOpenAiMessages(messages: Message[], systemPrompt?: string): O
       content: message.content || null,
       ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
     });
+    const images = [];
     for (const toolResult of message.toolResults ?? []) {
+      const call = message.toolCalls?.find(call => call.id === toolResult.toolCallId);
+      const media = mcpImagesForCall(call?.name ?? "", toolResult.result);
+      if (media) images.push(...media.mcpImages);
       out.push({
         role: "tool",
         tool_call_id: toolResult.toolCallId,
-        content: JSON.stringify({ result: sanitizeToolResult(toolResult.result) }),
+        content: JSON.stringify({ result: sanitizeToolResult(media ? media.textResult : toolResult.result) }),
       });
     }
+    if (images.length) out.push({ role: "user", content: openAiMcpImages(images) });
   }
 
   if (out.length === 0 && pendingSystemPrompt) {
@@ -744,6 +750,7 @@ async function* streamOpenModelWithTools(
       return;
     }
 
+    const images = [];
     for (const toolCall of toolCalls) {
       functionCallsMade += 1;
       if (functionCallsMade > maxFunctionCalls) {
@@ -756,14 +763,18 @@ async function* streamOpenModelWithTools(
       }
       yield { type: "tool_call", toolCall };
       const result = await params.executeToolCall(toolCall.name, toolCall.args);
-      const toolResult = { toolCallId: toolCall.id, result };
+      const media = mcpImagesForCall(toolCall.name, result);
+      if (media) images.push(...media.mcpImages);
+      yield* mcpImageChunks(media);
+      const toolResult = { toolCallId: toolCall.id, result: media ? media.textResult : result };
       yield { type: "tool_result", toolResult };
       messages.push({
         role: "tool",
         tool_call_id: toolCall.id,
-        content: JSON.stringify({ result: sanitizeToolResult(result) }),
+        content: JSON.stringify({ result: sanitizeToolResult(toolResult.result) }),
       });
     }
+    if (images.length) messages.push({ role: "user", content: openAiMcpImages(images) });
   }
 }
 
@@ -815,6 +826,8 @@ function splitToolContinuationMessage(message: Message): {
 
   const userResponseParts: Part[] = message.toolResults.map((toolResult) => {
     const matchingCall = message.toolCalls?.find((toolCall) => toolCall.id === toolResult.toolCallId);
+    const media = mcpImagesForCall(matchingCall?.name ?? "", toolResult.result);
+    if (media && matchingCall) return geminiMcpResponse(matchingCall.name, toolResult.toolCallId, media);
     return {
       functionResponse: {
         name: matchingCall?.name ?? toolResult.toolCallId,
@@ -1157,6 +1170,13 @@ export async function* streamWithTools(
         };
         yield { type: "tool_call", toolCall };
         const result = await params.executeToolCall(fc.name, fc.args);
+        const media = mcpImagesForCall(fc.name, result);
+        if (media) {
+          yield* mcpImageChunks(media);
+          yield { type: "tool_result", toolResult: { toolCallId: toolCall.id, result: media.textResult } };
+          responseParts.push(geminiMcpResponse(fc.name, toolCall.id, media));
+          continue;
+        }
         yield {
           type: "tool_result",
           toolResult: { toolCallId: toolCall.id, result },

@@ -903,6 +903,8 @@ Call a remote MCP (Model Context Protocol) server tool via HTTP.
 | `args` | No | Yes | JSON object with tool arguments |
 | `headers` | No | Yes | JSON object with HTTP headers |
 | `saveTo` | No | No | Variable for result |
+| `saveImageTo` | No | No | Variable holding the images to pass to a command’s `attachments` |
+| `saveFileTo` | No | No | Variable holding inline files and linked resources. Use `drive-save` with a directory ending in `/` to save multiple files. |
 | `saveUiTo` | No | No | Variable for UI resource data (when server returns `_meta.ui.resourceUri`) |
 
 Uses JSON-RPC 2.0 protocol (`tools/call` method). Text content parts from the response are joined with newlines.

@@ -1,3 +1,4 @@
+import { inlineMcpImages, type McpImageResult } from "~/services/mcp-media";
 import { requireMcpApproval, McpApprovalRequiredError, type McpApproval } from "./mcp-approval.server";
 // MCP tools integration with Gemini Function Calling
 
@@ -213,8 +214,13 @@ function mcpToolInfoToDefinition(
 export interface McpToolExecutionResult {
   /** Text result to send back to Gemini as the function response */
   textResult: unknown;
+  mediaResult?: McpImageResult;
   /** MCP App info if the tool returned UI metadata */
   mcpApp?: McpAppInfo;
+}
+
+export function mcpModelResult({ textResult, mediaResult }: McpToolExecutionResult) {
+  return mediaResult ?? textResult;
 }
 
 export function getMcpAppResourceUri(meta?: McpToolInfo["_meta"] | McpAppInfo["toolResult"]["_meta"]): string | undefined {
@@ -319,6 +325,8 @@ async function executeToolOnServer(
       .map((c) => c.text)
       .join("\n");
 
+    if (appResult.isError) return { textResult: { error: textParts || "MCP tool execution failed." } };
+
     const textResult = textParts
       || (appResult.structuredContent !== undefined
         ? appResult.structuredContent
@@ -356,7 +364,13 @@ async function executeToolOnServer(
       };
     }
 
-    return { textResult, mcpApp };
+    const mcpImages = inlineMcpImages(appResult);
+    if (!mcpImages.length) return { textResult, mcpApp };
+    const caption = textResult === appResult.content
+      ? appResult.content.filter(block => block.type !== "image")
+      : textResult;
+    const mediaResult = { textResult: Array.isArray(caption) && !caption.length ? "Image attached." : caption, mcpImages };
+    return { textResult, mcpApp, mediaResult };
   } catch (error) {
     if (error instanceof McpApprovalRequiredError) throw error;
     if (

@@ -1,3 +1,4 @@
+import { geminiMcpResponse, mcpImagesForCall } from "~/services/mcp-media";
 /**
  * Pure helpers for translating kiokuflow chat / tool definitions into the
  * `@google/genai` SDK request shape.
@@ -93,6 +94,11 @@ export function messagesToContents(messages: Message[]): Content[] {
         const frParts: Part[] = [];
         for (const tr of msg.toolResults) {
           const matchingCall = msg.toolCalls.find((tc) => tc.id === tr.toolCallId);
+          const media = mcpImagesForCall(matchingCall?.name ?? "", tr.result);
+          if (media && matchingCall) {
+            frParts.push(geminiMcpResponse(matchingCall.name, tr.toolCallId, media));
+            continue;
+          }
           frParts.push({
             functionResponse: {
               name: matchingCall?.name ?? tr.toolCallId,

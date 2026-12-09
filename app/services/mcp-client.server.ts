@@ -1,7 +1,6 @@
 // MCP (Model Context Protocol) client - ported from obsidian-gemini-helper (Node.js fetch version)
 
 import type {
-  JsonValue,
   McpServerConfig,
   McpToolInfo,
   McpAppResult,
@@ -65,28 +64,6 @@ interface McpInitializeResult {
 
 interface McpDiscoverResult {
   supportedVersions: string[];
-}
-
-interface McpToolCallResult {
-  content: Array<{
-    type: string;
-    text?: string;
-    data?: string;
-    mimeType?: string;
-    resource?: {
-      uri: string;
-      mimeType?: string;
-      text?: string;
-    };
-  }>;
-  isError?: boolean;
-  structuredContent?: JsonValue;
-  _meta?: {
-    ui?: {
-      resourceUri: string;
-    };
-    "ui/resourceUri"?: string;
-  };
 }
 
 export const MCP_APPS_CLIENT_CAPABILITIES = {
@@ -431,11 +408,11 @@ export class McpClient {
     args?: Record<string, unknown>,
     timeoutMs?: number,
     abortSignal?: AbortSignal
-  ): Promise<McpToolCallResult> {
+  ): Promise<McpAppResult> {
     return (await this.sendRequest("tools/call", {
       name: toolName,
       arguments: args || {},
-    }, timeoutMs, abortSignal)) as McpToolCallResult;
+    }, timeoutMs, abortSignal)) as McpAppResult;
   }
 
   /**
@@ -453,6 +430,8 @@ export class McpClient {
       content:
         result.content?.map((c) => ({
           type: c.type,
+          ...(c.uri ? { uri: c.uri } : {}),
+          ...(c.name ? { name: c.name } : {}),
           text: c.text,
           data: c.data,
           mimeType: c.mimeType,
@@ -467,14 +446,17 @@ export class McpClient {
   /**
    * Read a resource
    */
+  async readResourceContents(uri: string, abortSignal?: AbortSignal) {
+    const result = await this.sendRequest("resources/read", { uri }, undefined, abortSignal) as McpResourceReadResult;
+    return result.contents ?? [];
+  }
+
   async readResource(uri: string, abortSignal?: AbortSignal): Promise<McpAppUiResource | null> {
     try {
-      const result = (await this.sendRequest("resources/read", {
-        uri,
-      }, undefined, abortSignal)) as McpResourceReadResult;
+      const contents = await this.readResourceContents(uri, abortSignal);
 
-      if (result.contents && result.contents.length > 0) {
-        const content = result.contents[0];
+      if (contents.length > 0) {
+        const content = contents[0];
         return {
           uri: content.uri,
           mimeType: content.mimeType || "text/html",
