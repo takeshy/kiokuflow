@@ -682,26 +682,22 @@ export function useDocumentMemo({
     if (kind === "pdf") {
       const page = pageFromAnchor(entry.anchor);
       const pdf = pdfRef?.current;
-      if (page === null || !pdf || page < 1 || page > Math.max(1, pdf.getPageCount())) {
+      if (page === null || !pdf || page < 1) {
         showToast(t("memo.broken"));
         return;
       }
-      pdf.scrollToPage(page);
-      let tries = 0;
-      const attempt = () => {
-        const layer = pdf.getTextLayer(page);
-        if (layer && layer.childElementCount) {
-          const match = findQuoteMatch(buildTextIndex(layer), entry.quote, entry.quotePrefix, entry.quoteSuffix);
-          if (match) {
-            scrollRangeIntoView(match.range);
-            flashRange(window, match.range);
-          }
-          // Quote missing on the page: keep the page jump, no highlight.
+      void pdf.scrollToPage(page).then(layer => {
+        if (pdfRef?.current !== pdf) return;
+        if (!layer) {
+          if (pdf.getPageCount() > 0 && page > pdf.getPageCount()) showToast(t("memo.broken"));
           return;
         }
-        if (++tries < 15) window.setTimeout(attempt, 200);
-      };
-      window.setTimeout(attempt, 250);
+        const match = findQuoteMatch(buildTextIndex(layer), entry.quote, entry.quotePrefix, entry.quoteSuffix);
+        if (match) {
+          scrollRangeIntoView(match.range);
+          flashRange(window, match.range);
+        }
+      });
       return;
     }
 
