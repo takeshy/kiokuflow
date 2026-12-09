@@ -90,12 +90,17 @@ export async function exchangeCode(code: string, request: Request, codeVerifier:
   };
 }
 
-export async function refreshAccessToken(refreshToken: string): Promise<{
+export async function refreshAccessToken(refreshToken: string, signal?: AbortSignal): Promise<{
   accessToken: string;
   expiryTime: number;
 }> {
   const oauth2Client = getOAuth2Client();
   oauth2Client.setCredentials({ refresh_token: refreshToken });
+  if (signal) {
+    oauth2Client.transporter.interceptors.request.add({
+      resolved: async options => ({ ...options, signal, retry: false, retryConfig: { retry: 0 } }),
+    });
+  }
   const { credentials } = await oauth2Client.refreshAccessToken();
 
   if (!credentials.access_token) {
