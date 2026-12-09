@@ -3,10 +3,36 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { reactRouter } from "@react-router/dev/vite";
+import { createRequest, sendResponse } from "@remix-run/node-fetch-server";
+import { createRequestHandler, type ServerBuild } from "react-router";
 import tailwindcss from "@tailwindcss/vite";
 import { createLogger, defineConfig, type Logger, type Plugin } from "vite";
 import type { LogLevel, RollupLog } from "rollup";
 import tsconfigPaths from "vite-tsconfig-paths";
+
+/** Supply the same socket-derived load context as the production Express adapter. */
+function devRequestContext(): Plugin {
+  return {
+    name: "dev-request-context",
+    configureServer(server) {
+      if (server.config.server.middlewareMode) return;
+      const handle = createRequestHandler(
+        () => server.ssrLoadModule("virtual:react-router/server-build") as Promise<ServerBuild>,
+        "development",
+      );
+      // Install after Vite's asset middleware and before React Router's default SSR handler.
+      return () => server.middlewares.use(async (req, res, next) => {
+        try {
+          req.url = req.originalUrl ?? req.url;
+          const response = await handle(createRequest(req, res), { clientAddress: req.socket.remoteAddress });
+          await sendResponse(res, response);
+        } catch (error) {
+          next(error);
+        }
+      });
+    },
+  };
+}
 
 /** PDF.js fetches these files by their original names from its worker. */
 function pdfjsAssets(): Plugin {
@@ -133,7 +159,7 @@ const customLogger: Logger = {
 
 export default defineConfig({
   customLogger,
-  plugins: [pdfjsAssets(), hubworkRootPage(), serveWasmAssets(), tailwindcss(), reactRouter(), tsconfigPaths()],
+  plugins: [pdfjsAssets(), hubworkRootPage(), serveWasmAssets(), tailwindcss(), devRequestContext(), reactRouter(), tsconfigPaths()],
   build: {
     chunkSizeWarningLimit: 2000,
     rollupOptions: {

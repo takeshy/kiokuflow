@@ -21,14 +21,11 @@ export async function action({ request, context }: Route.ActionArgs) {
   );
   const retryAfter = checkSyncRefreshLimit(clientIp);
   if (retryAfter !== undefined) {
-    return Response.json({ error: "Too many token refresh requests" }, {
-      status: 429,
-      headers: { "Retry-After": String(retryAfter) },
-    });
+    return rejectUnreadBody(429, "Too many token refresh requests", { "Retry-After": String(retryAfter) });
   }
 
   if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) {
-    return payloadTooLarge();
+    return rejectUnreadBody(413, "Request body is too large");
   }
   const reader = request.body?.getReader();
   const bytes = new Uint8Array(MAX_BODY_BYTES);
@@ -38,7 +35,7 @@ export async function action({ request, context }: Route.ActionArgs) {
     while (reader) {
       const { value, done } = await reader.read();
       if (done) break;
-      if (size + value.byteLength > MAX_BODY_BYTES) return payloadTooLarge();
+      if (size + value.byteLength > MAX_BODY_BYTES) return rejectUnreadBody(413, "Request body is too large");
       bytes.set(value, size);
       size += value.byteLength;
     }
@@ -71,6 +68,8 @@ export async function action({ request, context }: Route.ActionArgs) {
   }
 }
 
-function payloadTooLarge() {
-  return Response.json({ error: "Request body is too large" }, { status: 413 });
+function rejectUnreadBody(status: 413 | 429, error: string, headers?: Record<string, string>) {
+  // Let Node flush the response, then close the HTTP/1 connection even if
+  // the sender never finishes the body.
+  return Response.json({ error }, { status, headers: { ...headers, Connection: "close" } });
 }

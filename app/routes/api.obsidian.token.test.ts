@@ -16,10 +16,19 @@ test("uses the trusted right side of the forwarded chain and the direct peer on 
   const client = "198.51.100.40";
   const loadBalancer = "203.0.113.10";
   const incoming = "192.0.2.5, 192.0.2.6";
-  assert.equal(getSyncClientIp(`${incoming}, ${client}, ${loadBalancer}, 35.191.1.10`, "127.0.0.1", true, false), client);
-  assert.equal(getSyncClientIp(`${incoming}, ${client}, ${loadBalancer}`, undefined, true, true), client);
-  assert.equal(getSyncClientIp(`${incoming}, ${client}, ${loadBalancer}, 35.191.1.10`, "127.0.0.1", false, false), "127.0.0.1");
-  assert.equal(getSyncClientIp(`${incoming}, ${client}, ${loadBalancer}, 192.0.2.7`, "127.0.0.1", true, false), "127.0.0.1");
+  const cloudChain = `${incoming}, ${client}, ${loadBalancer}`;
+  const vmChain = `${cloudChain}, 35.191.1.10`;
+  const gateway = "172.28.1.1";
+  const metadata = gateway + ":8088";
+  const direct = "192.0.2.7";
+  assert.equal(getSyncClientIp(vmChain, "::ffff:" + gateway, true, false, metadata), client);
+  assert.equal(getSyncClientIp(vmChain, gateway, true, false, ""), gateway);
+  assert.equal(getSyncClientIp(vmChain, direct, true, false, metadata), direct);
+  assert.equal(getSyncClientIp(vmChain, gateway, false, false, metadata), gateway);
+  assert.equal(getSyncClientIp(`${cloudChain}, ${direct}`, gateway, true, false, metadata), gateway);
+  assert.equal(getSyncClientIp(cloudChain, "169.254.1.1", true, true), client);
+  assert.equal(getSyncClientIp(cloudChain, direct, true, true), direct);
+  assert.equal(getSyncClientIp(cloudChain, undefined, true, true), "unknown");
 });
 
 test("rejects oversized bodies before Google, including streamed bodies without Content-Length", async t => {
@@ -32,8 +41,12 @@ test("rejects oversized bodies before Google, including streamed bodies without 
       controller.close();
     },
   });
-  assert.equal((await post("192.0.2.1", "{}", { "Content-Length": "8193" })).status, 413);
-  assert.equal((await post("192.0.2.1", body)).status, 413);
+  const declared = await post("192.0.2.1", "{}", { "Content-Length": "8193" });
+  const streamed = await post("192.0.2.1", body);
+  for (const response of [declared, streamed]) {
+    assert.equal(response.status, 413);
+    assert.equal(response.headers.get("Connection"), "close");
+  }
   assert.equal((await post("192.0.2.1", "null")).status, 400);
 });
 
@@ -74,6 +87,7 @@ test("applies an IP ceiling and a shared ceiling before parsing or forwarding", 
   }
   const perIp = await post(firstIp, "{");
   assert.equal(perIp.status, 429);
+  assert.equal(perIp.headers.get("Connection"), "close");
   assert.ok(Number(perIp.headers.get("Retry-After")) > 0);
   const callsBeforeOtherIps = oauth.mock.callCount();
   for (let i = 0; i < 270; i++) {

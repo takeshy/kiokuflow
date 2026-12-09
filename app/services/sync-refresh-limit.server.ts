@@ -31,13 +31,27 @@ export function getSyncClientIp(
   peer: string | undefined,
   hosted: boolean,
   cloudRun: boolean,
+  metadataHost = process.env.GCE_METADATA_HOST || process.env.GCE_METADATA_IP,
 ): string {
-  const chain = hosted ? (forwardedFor?.split(",").map(address => address.trim()) ?? []) : [];
-  const lastHop = chain.at(-1);
+  const address = peer?.replace(/^::ffff:(?=\d+\.)/i, "") || "unknown";
+  if (!hosted || !forwardedFor || !isIP(address)) return address;
+  // Shared VM deploy.py publishes this container on loopback. Connections
+  // from the host Nginx arrive through the KiokuFlow Docker bridge gateway.
+  const sharedVm = metadataHost === "172.28.1.1:8088" && address === "172.28.1.1";
+  const cloudRunProxy = cloudRun && (
+    address === "::1" || address === "127.0.0.1" ||
+    (isIP(address) === 4 && (address.startsWith("169.254.") || googleFrontend.check(address)))
+  );
+  if (!sharedVm && !cloudRunProxy) return address;
+
+  const chain = forwardedFor.split(",").map(hop => hop.trim());
   // The external load balancer appends client IP and forwarding-rule IP.
   // Nginx on the shared VM also appends its actual peer (the Google frontend).
-  const viaSharedVm = lastHop && isIP(lastHop) === 4 && googleFrontend.check(lastHop);
-  const forwardedClient = cloudRun ? chain.at(-2) : viaSharedVm ? chain.at(-3) : undefined;
-  if (forwardedClient && isIP(forwardedClient)) return forwardedClient;
-  return peer || "unknown";
+  if (sharedVm) {
+    const frontend = chain.pop();
+    if (!frontend || isIP(frontend) !== 4 || !googleFrontend.check(frontend)) return address;
+  }
+  const balancer = chain.pop();
+  const client = chain.pop();
+  return balancer && isIP(balancer) && client && isIP(client) ? client : address;
 }
