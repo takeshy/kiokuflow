@@ -79,7 +79,10 @@ app.get("/", (req, res, next) => {
   next();
 });
 
-app.all("*", createRequestHandler({ build }));
+app.all("*", createRequestHandler({
+  build,
+  getLoadContext: req => ({ clientAddress: req.socket.remoteAddress }),
+}));
 
 const port = process.env.PORT || 8080;
 app.listen(port, () => {

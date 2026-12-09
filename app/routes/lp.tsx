@@ -98,7 +98,6 @@ interface LpStrings {
   premiumFeaturePdf: string;
   premiumFeaturePdfDesc: string;
   premiumFeatureObsidianToken: string;
-  premiumFeatureObsidianTokenDesc: string;
   premiumFeatureTempUrl: string;
   premiumFeatureTempUrlDesc: string;
   premiumFeatureSheets: string;
@@ -224,7 +223,6 @@ const en: LpStrings = {
   premiumFeaturePdf: "PDF Generation",
   premiumFeaturePdfDesc: "Generate PDF files from Markdown or HTML within workflows. Perfect for invoices, reports, and certificates.",
   premiumFeatureObsidianToken: "Obsidian Sync Token",
-  premiumFeatureObsidianTokenDesc: "Issue an external sync token to sync your kiokuflow files with Obsidian. Edit in either app — changes sync both ways through Google Drive.",
   premiumFeatureTempUrl: "Temporary Upload URL",
   premiumFeatureTempUrlDesc: "Generate a temporary URL to upload or edit files from any external editor or tool. Work in your favorite environment and push changes back.",
   premiumFeatureSheets: "Google Sheets CRUD",
@@ -357,7 +355,6 @@ const ja: LpStrings = {
   premiumFeaturePdf: "PDF 生成",
   premiumFeaturePdfDesc: "Markdown や HTML からワークフロー内で PDF を生成。請求書、レポート、証明書の作成に最適。",
   premiumFeatureObsidianToken: "Obsidian 連携トークン",
-  premiumFeatureObsidianTokenDesc: "連携トークンを発行して kiokuflow のファイルを Obsidian と同期。どちらで編集しても Google Drive 経由で双方向同期。",
   premiumFeatureTempUrl: "一時アップロード URL",
   premiumFeatureTempUrlDesc: "一時的な URL を発行して、外部エディタやツールからファイルをアップロード・編集。お気に入りの環境で作業して変更を反映。",
   premiumFeatureSheets: "Google Sheets CRUD",
@@ -570,7 +567,7 @@ export default function LandingPage() {
               { label: s.premiumFeatureRag, free: false, lite: true, pro: true, business: true },
               { label: s.premiumFeatureInteractions, free: false, lite: true, pro: true, business: true },
               { label: s.premiumFeaturePdf, free: false, lite: true, pro: true, business: true },
-              { label: s.premiumFeatureObsidianToken, free: false, lite: true, pro: true, business: true },
+              { label: s.premiumFeatureObsidianToken, free: true, lite: true, pro: true, business: true },
               { label: s.premiumFeatureTempUrl, free: false, lite: true, pro: true, business: true },
               { label: s.premiumFeatureSchedule, free: false, lite: false, pro: true, business: true },
               { label: s.premiumFeatureHosting, free: false, lite: false, pro: true, business: true },
@@ -614,7 +611,6 @@ export default function LandingPage() {
             {[
               { icon: MessageSquare, title: s.premiumFeatureInteractions, desc: s.premiumFeatureInteractionsDesc },
               { icon: FileText, title: s.premiumFeaturePdf, desc: s.premiumFeaturePdfDesc },
-              { icon: RefreshCw, title: s.premiumFeatureObsidianToken, desc: s.premiumFeatureObsidianTokenDesc },
               { icon: Upload, title: s.premiumFeatureTempUrl, desc: s.premiumFeatureTempUrlDesc },
             ].map(({ icon: Icon, title, desc }) => (
               <div key={title} className="rounded-xl border border-gray-200 bg-white p-5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md dark:border-gray-800 dark:bg-gray-900">

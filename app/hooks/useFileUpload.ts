@@ -36,30 +36,6 @@ export function getUploadFileName(file: File): string {
   return uploadFile.relativePathForUpload || uploadFile.webkitRelativePath || file.name;
 }
 
-export function buildUploadFormData(
-  file: File,
-  options: {
-    folderId: string;
-    clientName: string;
-    namePrefix?: string;
-    replaceFileId?: string;
-    deferMeta: boolean;
-  },
-): FormData {
-  const formData = new FormData();
-  formData.set("intent", "upload-file");
-  formData.set("folderId", options.folderId);
-  formData.set("clientPath", options.clientName);
-  formData.set("fileName", file.name);
-  formData.set("mimeType", file.type || "application/octet-stream");
-  formData.set("size", String(file.size));
-  formData.set("file", file);
-  if (options.deferMeta) formData.set("deferMeta", "true");
-  if (options.namePrefix) formData.set("namePrefix", options.namePrefix);
-  if (options.replaceFileId) formData.set("replaceFileId", options.replaceFileId);
-  return formData;
-}
-
 export async function uploadFileDirectToDrive(
   file: File,
   options: {

@@ -663,31 +663,15 @@ export async function action({ request }: Route.ActionArgs) {
       }
 
       case "generateMigrationToken": {
-        let account: Awaited<ReturnType<typeof import("~/services/hubwork-accounts.server").getAccountByRootFolderId>> = null;
-        if (!isLocalRuntime()) try {
-          const { getAccountByRootFolderId, getAccountByEmail } = await import("~/services/hubwork-accounts.server");
-          account = await getAccountByRootFolderId(validTokens.rootFolderId);
-          if (!account && validTokens.email) {
-            account = await getAccountByEmail(validTokens.email);
-          }
-        } catch (error) {
-          console.warn("[settings] Failed to load Hubwork account for migration token:", describeError(error));
-          return jsonWithCookie({ success: false, message: "Could not verify Premium plan for external sync tokens." }, { status: 503 });
-        }
         // The token below carries THIS user's Drive access token and root
         // folder id, so it only ever syncs My Drive — refuse to mint one from
         // inside an organization project, where it would silently hand out
         // personal Drive access from a shared workspace.
+        // External sync is available on every plan: file contents travel
+        // between the client and Google Drive directly, so it adds no server
+        // transfer cost.
         if (validTokens.currentOrgId && validTokens.currentProjectId) {
           return jsonWithCookie({ success: false, message: "External sync tokens are for My Drive. Switch to My Drive to generate one." }, { status: 400 });
-        }
-        // The entitlement follows the account that bought a plan, not the
-        // organization someone belongs to: an org membership covers the shared
-        // project, while syncing a personal Drive needs a personal Lite (or
-        // Business) subscription of one's own.
-        const entitled = isLocalRuntime() || (!!account && isActivePremiumAccount(account));
-        if (!entitled) {
-          return jsonWithCookie({ success: false, message: "A Premium plan is required to generate external sync tokens." }, { status: 403 });
         }
 
         // Generate external sync token (XOR-encoded accessToken + rootFolderId)

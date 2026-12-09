@@ -1,5 +1,10 @@
 # Update Log
 
+## 2026-12-08
+
+* **Update**: External sync is free on every plan. Generating a sync token and the Obsidian/Desktop token refresh (`/api/obsidian/token`) no longer require a Premium plan; tokens are still My Drive only. Sync clients transfer file contents directly with Google Drive, so the server only mints the token and proxies the OAuth refresh (`architecture/premium.md`).
+* **Cleanup**: Removed the unused server-proxied upload paths (`/api/drive/upload` and the multipart branch of `/api/drive/upload-resumable`). Browser uploads already send file bytes straight to Drive through a server-created resumable session.
+
 ## 2026-12-03
 
 * Chat gained editable forks, history limits, optional Decisions routing, skill prompt files and manual provider model IDs. Live gained audio device selection, optional Google Search and Markdown note creation and appending. HTML RAG indexing now extracts body text.

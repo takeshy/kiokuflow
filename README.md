@@ -127,7 +127,8 @@ kiokuflow is MIT-licensed and offers free core features with your own AI-provide
 |---|---|---|---|---|
 | Core reading, editing, dashboard and chat | ✓ | ✓ | ✓ | ✓ |
 | Upload limit | 20 MB/file | 5 GB/file | 5 GB/file | 5 GB/file |
-| PDF generation, external sync token, temp edit URL | — | ✓ | ✓ | ✓ |
+| External sync token (Obsidian / Desktop) | ✓ | ✓ | ✓ | ✓ |
+| PDF generation, temp edit URL | — | ✓ | ✓ | ✓ |
 | Firestore hybrid RAG, per-index Top K and optional Jev/Gemini reranking | — | ✓ | ✓ | ✓ |
 | Interactions API chat | — | ✓ | ✓ | ✓ |
 | [Kakeratta persona answers](docs/integrations/kakeratta.md) | While kiokuflow is open | Also while closed | Also while closed | Also while closed (personal Drive) |
