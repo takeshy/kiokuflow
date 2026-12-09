@@ -1129,8 +1129,6 @@ export interface TranslationStrings {
   "settings.sync.migrationToolDescription": string;
   "settings.sync.migrationTokenGenerate": string;
   "settings.sync.migrationTokenWarning": string;
-  "settings.sync.migrationTokenPremiumNotice": string;
-  "settings.sync.migrationTokenPremiumRequired": string;
   "settings.sync.backupTokenCopy": string;
   "settings.sync.backupTokenCopied": string;
   "settings.sync.backupTokenHide": string;
@@ -1393,7 +1391,6 @@ export interface TranslationStrings {
   "settings.hubwork.featureGmailSend": string;
   "settings.hubwork.featurePdfGeneration": string;
   "settings.hubwork.featureCalendar": string;
-  "settings.hubwork.featureExternalSyncToken": string;
   "settings.hubwork.featureTempUploadUrl": string;
   "settings.hubwork.featureMaxFileSize5gb": string;
   "settings.hubwork.featureAllLiteFeatures": string;
@@ -2672,8 +2669,6 @@ const en: TranslationStrings = {
   "settings.sync.migrationToolDescription": "Generate a token for syncing kiokuflow files with the GemiHub - Drive Sync Obsidian plugin or another external client. If encryption is enabled, authentication credentials are also exported to Google Drive.",
   "settings.sync.migrationTokenGenerate": "Generate Sync Token",
   "settings.sync.migrationTokenWarning": "This token grants access to your kiokuflow files in Google Drive. It expires in about 1 hour.",
-  "settings.sync.migrationTokenPremiumNotice": "Available on My Drive to Lite, Pro, and Business subscribers. Belonging to an organization does not include it — syncing your own Drive needs your own subscription.",
-  "settings.sync.migrationTokenPremiumRequired": "Your own Lite, Pro, or Business subscription is required to generate external sync tokens.",
   "settings.sync.backupTokenCopy": "Copy",
   "settings.sync.backupTokenCopied": "Copied!",
   "settings.sync.backupTokenHide": "Hide Token",
@@ -2936,7 +2931,6 @@ const en: TranslationStrings = {
   "settings.hubwork.featureGmailSend": "Gmail Send",
   "settings.hubwork.featurePdfGeneration": "PDF Generation",
   "settings.hubwork.featureCalendar": "Calendar",
-  "settings.hubwork.featureExternalSyncToken": "External Sync Token",
   "settings.hubwork.featureTempUploadUrl": "Temp Upload URL",
   "settings.hubwork.featureMaxFileSize5gb": "Max File Size: 5 GB",
   "settings.hubwork.featureAllLiteFeatures": "All Premium features",
@@ -4215,8 +4209,6 @@ const ja: TranslationStrings = {
   "settings.sync.migrationToolDescription": "Obsidian プラグイン「GemiHub - Drive Sync」などの外部クライアントと kiokuflow ファイルを同期するためのトークンを生成します。暗号化が有効な場合、認証情報も Google Drive にエクスポートされます。",
   "settings.sync.migrationTokenGenerate": "同期トークンを生成",
   "settings.sync.migrationTokenWarning": "このトークンは Google Drive の kiokuflow ファイルへのアクセス権を付与します。約1時間で失効します。",
-  "settings.sync.migrationTokenPremiumNotice": "マイドライブで、Lite・Pro・Businessいずれかを契約している方が利用できます。組織に所属しているだけでは対象外で、自分のドライブを同期するにはご自身の契約が必要です。",
-  "settings.sync.migrationTokenPremiumRequired": "外部同期トークンの生成には、ご自身の Lite・Pro・Business いずれかの契約が必要です。",
   "settings.sync.backupTokenCopy": "コピー",
   "settings.sync.backupTokenCopied": "コピーしました！",
   "settings.sync.backupTokenHide": "トークンを非表示",
@@ -4479,7 +4471,6 @@ const ja: TranslationStrings = {
   "settings.hubwork.featureGmailSend": "Gmail送信",
   "settings.hubwork.featurePdfGeneration": "PDF生成",
   "settings.hubwork.featureCalendar": "カレンダー",
-  "settings.hubwork.featureExternalSyncToken": "外部同期トークン",
   "settings.hubwork.featureTempUploadUrl": "一時アップロードURL",
   "settings.hubwork.featureMaxFileSize5gb": "最大ファイルサイズ: 5 GB",
   "settings.hubwork.featureAllLiteFeatures": "Premiumの全機能",

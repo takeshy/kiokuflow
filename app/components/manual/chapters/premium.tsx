@@ -34,7 +34,7 @@ function PremiumEn() {
 
 
               <tr><td>PDF Generation</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
-              <tr><td>Obsidian Sync Token</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
+              <tr><td>Obsidian Sync Token</td><td className="text-center">✓</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
               <tr><td>Temp Upload URL</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
               {SHOW_ADVANCED_PLANS && <>
               <tr><td>Scheduled Workflows</td><td className="text-center">—</td><td className="text-center">—</td><td className="text-center">✓</td><td className="text-center">✓</td></tr>
@@ -75,16 +75,6 @@ function PremiumEn() {
         <p>
           Generate PDF files from Markdown or HTML within workflows. Ideal for invoices, reports, and certificates.
         </p>
-
-        <h3>Obsidian Sync Token</h3>
-        <p>
-          An external sync token that allows syncing kiokuflow files with Obsidian or other external editors.
-        </p>
-        <ol>
-          <li>Install the <a href="https://github.com/takeshy/obsidian-gemihub" target="_blank" rel="noopener noreferrer">GemiHub - Drive Sync plugin</a> in Obsidian via BRAT.</li>
-          <li>Open <strong>Settings &gt; Sync &gt; External Sync</strong> in kiokuflow and click <strong>Generate Sync Token</strong>.</li>
-          <li>Copy the generated token and paste it into the kiokuflow plugin settings in Obsidian.</li>
-        </ol>
 
         <h3>Temp Upload URL</h3>
         <p>
@@ -216,7 +206,7 @@ function PremiumJa() {
 
 
               <tr><td>PDF 生成</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
-              <tr><td>Obsidian 同期トークン</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
+              <tr><td>Obsidian 同期トークン</td><td className="text-center">✓</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
               <tr><td>一時アップロードURL</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
               {SHOW_ADVANCED_PLANS && <>
               <tr><td>スケジュール実行</td><td className="text-center">—</td><td className="text-center">—</td><td className="text-center">✓</td><td className="text-center">✓</td></tr>
@@ -257,16 +247,6 @@ function PremiumJa() {
         <p>
           ワークフロー内でMarkdownやHTMLからPDFファイルを生成します。請求書、レポート、証明書の作成に最適です。
         </p>
-
-        <h3>Obsidian 同期トークン</h3>
-        <p>
-          kiokuflowのファイルをObsidianなどの外部エディタと同期するためのトークンです。
-        </p>
-        <ol>
-          <li>Obsidian に BRAT 経由で <a href="https://github.com/takeshy/obsidian-gemihub" target="_blank" rel="noopener noreferrer">GemiHub - Drive Sync プラグイン</a>をインストールします。</li>
-          <li>kiokuflow の<strong>設定 &gt; 同期 &gt; 外部同期</strong>を開き、<strong>同期トークンを生成</strong>ボタンでトークンを生成します。</li>
-          <li>生成されたトークンをコピーし、Obsidian 側の kiokuflow プラグイン設定に貼り付けます。</li>
-        </ol>
 
         <h3>一時アップロードURL</h3>
         <p>

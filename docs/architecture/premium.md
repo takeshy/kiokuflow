@@ -72,7 +72,8 @@ AI via BYO Gemini key or personal Vertex prepaid balance).
 | Upload limit | 20MB | 5GB | 5GB | 5GB |
 | HTTP node CORS proxy (cross-origin fetch) | 2 req/min | 60 req/min | 60 req/min | 60 req/min |
 | PDF Generation | - | Yes | Yes | Yes |
-| External Sync Token / Temp Edit URL | - | Yes | Yes | Yes |
+| External Sync Token | Yes | Yes | Yes | Yes |
+| Temp Edit URL | - | Yes | Yes | Yes |
 | Interactions API Chat | - | Yes | Yes | Yes |
 | Scheduled Workflows | - | - | Yes | Yes |
 | Static Page Hosting | - | - | Yes (from Drive, no CDN) | Yes (GCS + CDN) |
@@ -90,13 +91,16 @@ AI via BYO Gemini key or personal Vertex prepaid balance).
 | Included Vertex AI budget | - | - | - | $30 / billing period |
 | Shared project storage | - | - | - | 100 GB (+500 GB add-on) |
 
-Gating helpers: `hasPaidFeatures` (Lite and above) covers server-side processing,
-upload limits, and the external sync token; `hasProFeatures` (pro /
+Gating helpers: `hasPaidFeatures` (Lite and above) covers server-side processing
+and upload limits; `hasProFeatures` (pro /
 business / granted) covers scheduled workflows and page hosting;
 `hasBusinessFeatures` (business / granted) covers Sheets nodes, custom
 domains, server-side execution, and the organization surface. A member of a
 Business organization is entitled through the organization even without a
-personal subscription (see `SyncTab.tsx` and the external sync token route).
+personal subscription. The external sync token is available on every plan
+(My Drive only — never from inside an org project): sync clients move file
+contents directly between themselves and Google Drive, and the server only
+mints the token and proxies the OAuth token refresh (`/api/obsidian/token`).
 
 ### Business extras
 

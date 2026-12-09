@@ -114,7 +114,7 @@ The dev server port is `8132`, configured in `vite.config.ts`. To change it, upd
 Chat, workflows, and file editing are ready.
 
 Local mode includes Premium personal features without a kiokuflow subscription:
-RAG, PDF export, edit URLs, external sync token export, larger uploads and manual
+RAG, PDF export, edit URLs, larger uploads and manual
 Google Sheets/Gmail/Calendar workflow nodes. Provider API usage is billed to your
 own provider account. In **Settings > RAG**, create and save a vector index, then
 sync its target folders. Embedding and reranking use the selected provider APIs;

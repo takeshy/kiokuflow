@@ -45,16 +45,10 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
   const [notifyDialog, setNotifyDialog] = useState<{ message: string; variant: "info" | "error" } | null>(null);
   const [backupCopied, setBackupCopied] = useState(false);
   // External sync hands out a token for the user's own Google Drive, so it
-  // belongs to My Drive and to the account that bought a plan. An
-  // organization membership does not carry it: a member who wants to sync
-  // their personal Drive needs their own Lite (or Business) subscription.
-  // The server applies the same two rules.
+  // belongs to My Drive only. It is available on every plan. The server
+  // applies the same rule.
   const enterpriseSelection = useEnterpriseSelection();
   const inOrganizationProject = enterpriseSelection !== null;
-  const hasPremium =
-    settings.localMode || !!settings.hubwork?.plan
-    && settings.hubwork?.billingStatus !== "canceled"
-    && settings.hubwork?.accountStatus !== "disabled";
 
   // Load lastUpdatedAt from IndexedDB
   useEffect(() => {
@@ -477,21 +471,11 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         <p className="text-xs text-gray-500 dark:text-gray-400 mb-3">
           {t("settings.sync.migrationToolDescription")}
         </p>
-        {!hasPremium && (
-          <div className="flex items-center gap-2 text-xs text-amber-600 dark:text-amber-400 mb-3">
-            <AlertCircle size={14} className="shrink-0" />
-            <span>{t("settings.sync.migrationTokenPremiumRequired")}</span>
-          </div>
-        )}
-        <div className="flex items-center gap-2 text-xs text-blue-600 dark:text-blue-400 mb-3">
-          <AlertCircle size={14} className="shrink-0" />
-          <span>{t("settings.sync.migrationTokenPremiumNotice")}</span>
-        </div>
         {!backupToken ? (
           <button
             type="button"
             onClick={handleGenerateMigrationToken}
-            disabled={!hasPremium || migrationFetcher.state !== "idle"}
+            disabled={migrationFetcher.state !== "idle"}
             className={actionBtnClass}
           >
             {migrationFetcher.state !== "idle" ? <Loader2 size={14} className="animate-spin" /> : <KeyRound size={14} />}
