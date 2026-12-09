@@ -36,11 +36,20 @@ resource "google_compute_backend_service" "default" {
   }
 }
 
+data "google_storage_bucket_object_content" "storefront_domains" {
+  count  = var.storefront_domain_registry_bucket == "" ? 0 : 1
+  bucket = var.storefront_domain_registry_bucket
+  name   = "routing/custom-domains.json"
+}
+
 locals {
+  storefront_domains = var.storefront_domain_registry_bucket == "" ? [] : jsondecode(data.google_storage_bucket_object_content.storefront_domains[0].content).hosts
   shared_vm_hosts = merge({
     kakeratta = ["kakeratta.net", "www.kakeratta.net"]
     geo       = ["geo.mcp.takeshy.work"]
-  }, var.shared_vm_hosts)
+    }, var.shared_vm_hosts, length(local.storefront_domains) == 0 ? {} : {
+    gemihub-web = distinct(concat(lookup(var.shared_vm_hosts, "gemihub-web", []), local.storefront_domains))
+  })
 }
 
 # HTTPS URL map

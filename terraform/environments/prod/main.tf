@@ -82,9 +82,10 @@ variable "firestore_database_id" {
 # --------------- Module ---------------
 
 module "gemihub" {
-  source             = "../../modules/gemihub"
-  shared_vm_backends = var.shared_vm_backends
-  shared_vm_hosts    = var.shared_vm_hosts
+  source                            = "../../modules/gemihub"
+  shared_vm_backends                = var.shared_vm_backends
+  shared_vm_hosts                   = var.shared_vm_hosts
+  storefront_domain_registry_bucket = var.storefront_domain_registry_bucket
 
   project_id                      = var.project_id
   project_number                  = var.project_number
@@ -169,4 +170,10 @@ variable "manage_rebrand_dns" {
 output "rebrand_dns_authorization" {
   description = "CNAME to add in Cloudflare DNS with proxy disabled for Google-managed certificate issuance/renewal."
   value       = module.gemihub.rebrand_dns_authorization
+}
+
+variable "storefront_domain_registry_bucket" {
+  description = "Booking service domain registry bucket."
+  type        = string
+  default     = ""
 }

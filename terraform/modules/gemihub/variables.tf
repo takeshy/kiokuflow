@@ -129,3 +129,9 @@ variable "manage_rebrand_dns" {
   type        = bool
   default     = true
 }
+
+variable "storefront_domain_registry_bucket" {
+  description = "Private bucket containing the booking service's automatically connected domain registry. Empty disables integration."
+  type        = string
+  default     = ""
+}

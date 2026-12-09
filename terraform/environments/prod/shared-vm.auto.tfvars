@@ -8,3 +8,5 @@ shared_vm_backends = {
 shared_vm_hosts = {
   "gemihub-web" = ["gemihub.net", "*.shops.gemihub.net"]
 }
+
+storefront_domain_registry_bucket = "geminihub-486523-gemihub-web-storefront"
