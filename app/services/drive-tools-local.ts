@@ -15,7 +15,7 @@ import {
   findFileByNameLocal,
   getRemoteMetaFiles,
 } from "./drive-local";
-import { getCachedRemoteMeta, renameCachedFile } from "./indexeddb-cache";
+import { getCachedFile, getCachedRemoteMeta, renameCachedFile } from "./indexeddb-cache";
 import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 import { base64ToBytes } from "~/utils/media-utils";
 import type { DriveEditProposal, DriveEvent } from "~/engine/local-executor";
@@ -114,18 +114,24 @@ export async function executeLocalDriveTool(
       // Check mime type from remote meta
       const meta = await getCachedRemoteMeta();
       const fileMeta = meta?.files[fileId];
-      const mimeType = fileMeta?.mimeType || "text/plain";
+      const cached = fileMeta?.name ? undefined : await getCachedFile(fileId);
+      const fileName = fileMeta?.name || cached?.fileName || fileId;
+      const mimeType = /\.pdf$/i.test(fileName) ? "application/pdf" : fileMeta?.mimeType || cached?.contentType || "text/plain";
       const pageRange = pdfToolPageRangeFromArgs(args);
       if ("error" in pageRange) return pageRange;
 
-      if (mimeType === "application/pdf" && isPdfToolPageRangeSet(pageRange)) {
+      if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
         let bytes: Uint8Array;
         try {
           bytes = base64ToBytes(await readFileBinaryLocal(fileId));
         } catch {
           return { error: `Failed to read binary file: ${fileId}` };
         }
-        return await pdfPagesMediaResult(bytes, fileMeta?.name || fileId, pageRange, MAX_INLINE_DATA_BYTES);
+        if (args.outlineOnly === true) {
+          const { readPdfOutlineInBrowser } = await import("~/engine/local-handlers/pdfText");
+          return await readPdfOutlineInBrowser(bytes);
+        }
+        return await pdfPagesMediaResult(bytes, fileName, pageRange, MAX_INLINE_DATA_BYTES);
       }
 
       if (isGeminiSupportedMedia(mimeType)) {
@@ -140,7 +146,7 @@ export async function executeLocalDriveTool(
             __mediaData: {
               mimeType,
               base64,
-              fileName: fileMeta?.name || fileId,
+              fileName,
             },
           };
         } catch {

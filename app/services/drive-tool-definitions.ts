@@ -18,13 +18,17 @@ export const DRIVE_SEARCH_TOOL_NAMES = new Set([
 export const DRIVE_TOOL_DEFINITIONS: ToolDefinition[] = [
   {
     name: "read_drive_file",
-    description: "Read the content of a file from Google Drive by its file ID. For a PDF, startPage and endPage select an inclusive page range, which also lets a long PDF be read a few pages at a time; the returned file name then reports the pages read and the total page count.",
+    description: "Read a Drive file by fileId. For a PDF use inclusive startPage and endPage. Set both to N for a request about page N. For a named section, first request outlineOnly, then read its pages (in chunks if long), including the page where the next heading of the same or higher level starts. Use the headings in the actual pages to identify the section boundaries. If bookmarks are missing, inspect the table of contents or read successive page ranges to locate the section.",
     parameters: {
       type: "object",
       properties: {
         fileId: {
           type: "string",
           description: "The Google Drive file ID",
+        },
+        outlineOnly: {
+          type: "boolean",
+          description: "PDFs only. Return bookmark titles, nesting depth and 1-based PDF page numbers instead of page content.",
         },
         startPage: {
           type: "integer",

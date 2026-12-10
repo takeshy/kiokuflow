@@ -152,13 +152,78 @@ export async function readPdfForWorkflow(
 }
 
 type Pdfjs = typeof import("pdfjs-dist");
+type LoadPdfjs = () => Promise<{ pdfjs: Pdfjs; options: Record<string, unknown> }>;
+
+// Allow for the second layer of JSON escaping in OpenAI Live's data-channel event.
+const LIVE_OUTLINE_BYTES = 6 * 1024;
+
+async function readOutline(doc: import("pdfjs-dist").PDFDocumentProxy, startBookmark?: number) {
+  const tree = await doc.getOutline();
+  const stack = [{ items: tree ?? [], index: 0 }];
+  const outline: Array<{ title: string; depth: number; page?: number; titleTruncated?: boolean }> = [];
+  const result = { totalPages: doc.numPages, outline };
+  let bookmark = 0;
+  // Reserve room for the result object, array delimiters and continuation fields.
+  let remaining = LIVE_OUTLINE_BYTES - 128;
+  const encoder = new TextEncoder();
+  while (stack.length) {
+    const frame = stack[stack.length - 1];
+    if (frame.index === frame.items.length) {
+      stack.pop();
+      continue;
+    }
+    const item = frame.items[frame.index++];
+    const depth = stack.length - 1;
+    if (item.items.length) stack.push({ items: item.items, index: 0 });
+    if (++bookmark < (startBookmark ?? 1)) continue;
+
+    let pageIndex: number | undefined;
+    try {
+      const dest = typeof item.dest === "string" ? await doc.getDestination(item.dest) : item.dest;
+      const target = dest?.[0];
+      if (typeof target === "number") pageIndex = target;
+      else if (target) pageIndex = await doc.getPageIndex(target);
+    } catch {
+      // A broken bookmark may still have children with valid destinations.
+    }
+    const page = pageIndex != null && Number.isInteger(pageIndex) && pageIndex >= 0 && pageIndex < doc.numPages ? pageIndex + 1 : undefined;
+    const entry = { title: item.title, depth, page };
+    if (startBookmark !== undefined) {
+      const clipped = item.title.length > 256;
+      const liveEntry = clipped ? { ...entry, title: item.title.slice(0, 256), titleTruncated: true } : entry;
+      const size = encoder.encode(JSON.stringify(liveEntry)).length + 1;
+      if (size > remaining) return { ...result, truncated: true, nextBookmark: bookmark };
+      remaining -= size;
+      outline.push(liveEntry);
+    } else {
+      outline.push(entry);
+    }
+  }
+  return result;
+}
+
+export function createPdfOutlineReader(load: LoadPdfjs) {
+  return async (bytes: Uint8Array, startBookmark?: number) => {
+    try {
+      const { pdfjs, options } = await load();
+      const task = pdfjs.getDocument({ ...options, data: bytes.slice() });
+      try {
+        return await readOutline(await task.promise, startBookmark);
+      } finally {
+        await task.destroy();
+      }
+    } catch {
+      return { error: "Could not read the PDF bookmarks. Try reading the contents page or a page range. A locked PDF may need to be unlocked first." };
+    }
+  };
+}
 
 /**
  * Builds a PdfTextExtractor on pdf.js. `load` supplies the module and the
  * getDocument options (character maps, standard fonts) for the running side.
  */
 export function createPdfjsTextExtractor(
-  load: () => Promise<{ pdfjs: Pdfjs; options: Record<string, unknown> }>,
+  load: LoadPdfjs,
 ): PdfTextExtractor {
   return async (bytes, selectRange) => {
     const { pdfjs, options } = await load();

@@ -72,6 +72,7 @@ export async function pdfPagesMediaResult(
   return {
     __mediaData: {
       mimeType: "application/pdf",
+      startPage: from,
       base64: bytesToBase64(excerpt),
       fileName: `${base.replace(/\.[^.]+$/, "")} (pages ${from}-${to} of ${totalPages}).pdf`,
     },

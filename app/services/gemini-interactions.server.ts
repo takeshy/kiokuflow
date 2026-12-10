@@ -1,3 +1,4 @@
+import { isDriveToolMediaResult } from "./gemini-content-builders";
 import { mcpImagesForCall } from "~/services/mcp-media";
 /**
  * Gemini Interactions API wrapper (server-only).
@@ -328,6 +329,16 @@ function serializeToolResult(value: unknown): string {
 
 export function buildToolResultInput(toolResults: ToolResultInput[]): Interactions.Step[] {
   return toolResults.map((tr) => {
+    if (isDriveToolMediaResult(tr.result) && tr.result.__mediaData.mimeType === "application/pdf") {
+      const { fileName, base64 } = tr.result.__mediaData;
+      return {
+        type: "function_result", call_id: tr.callId, name: tr.name,
+        result: [
+          { type: "text", text: fileName },
+          { type: "document", mime_type: "application/pdf", data: base64 },
+        ],
+      } satisfies Interactions.FunctionResultStep;
+    }
     const media = mcpImagesForCall(tr.name, tr.result);
     return {
       type: "function_result" as const,

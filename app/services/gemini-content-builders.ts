@@ -31,6 +31,7 @@ export interface DriveToolMediaResult {
     mimeType: string;
     base64: string;
     fileName: string;
+    startPage?: number;
   };
 }
 

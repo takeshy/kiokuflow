@@ -7,7 +7,7 @@ const fileTools: ToolDefinition[] = [
   { name: "read_current_file", description: "Read the file currently open in the editor, including unsaved text. Use this when the user says this file or the open document.", parameters: { type: "object", properties: {} } },
   ...DRIVE_TOOL_DEFINITIONS.filter(tool => ["read_drive_file", "list_drive_files", "search_drive_files"].includes(tool.name)).map(tool => tool.name === "read_drive_file" ? {
     ...tool, description: "Read a text, PDF, DOCX, XLSX or PPTX file in the current workspace. Locate its fileId using list/search first. PDF reads return up to 16 pages. For text, use startLine/endLine to read a long file in sections.",
-    parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, startLine: { type: "integer", description: "First text line (1-based)." }, endLine: { type: "integer", description: "Last text line (inclusive)." }, startCharacter: { type: "integer", description: "Character offset within the selected lines; use nextCharacter from a truncated result." } } },
+    parameters: { ...tool.parameters, properties: { ...tool.parameters.properties, startBookmark: { type: "integer", description: "With outlineOnly, first bookmark to return (1-based). Continue using nextBookmark." }, startLine: { type: "integer", description: "First text line (1-based)." }, endLine: { type: "integer", description: "Last text line (inclusive)." }, startCharacter: { type: "integer", description: "Character offset within the selected lines; use nextCharacter from a truncated result." } } },
   } : tool),
 ];
 const ragTool: ToolDefinition = {

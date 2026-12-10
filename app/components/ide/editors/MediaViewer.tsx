@@ -19,12 +19,22 @@ const LazyPdfViewer = lazy(() => import("~/components/shared/PdfViewer"));
 export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fileId: string; fileName: string; mediaType: "pdf" | "video" | "audio" | "image"; fileMimeType: string | null }) {
   const [src, setSrc] = useState<string | null>(null);
   const [pdfBytes, setPdfBytes] = useState<Uint8Array | null>(null);
-  const editorCtx = useEditorContext();
+  const { fileList, setActiveFileId, setActiveFileName, setActiveFileContent, setActiveSelection } = useEditorContext();
+  useEffect(() => {
+    setActiveFileId(fileId);
+    setActiveFileName(fileName);
+    setActiveFileContent(null);
+    setActiveSelection(null);
+    return () => {
+      setActiveFileId(null);
+      setActiveFileName(null);
+    };
+  }, [fileId, fileName, setActiveFileId, setActiveFileName, setActiveFileContent, setActiveSelection]);
   const pdfRef = useRef<PdfViewerHandle | null>(null);
   const [pdfPagesTick, setPdfPagesTick] = useState(0);
   // Memo files are keyed by the document's Drive path (same identity the
   // dashboard File widget uses), so resolve it from the file list.
-  const fileEntry = editorCtx.fileList.find((f) => f.id === fileId);
+  const fileEntry = fileList.find((f) => f.id === fileId);
   const memoDrivePath = fileEntry ? fileEntry.path || fileEntry.name : fileName;
   const [error, setError] = useState<string | null>(null);
   const blobUrlRef = useRef<string | null>(null);

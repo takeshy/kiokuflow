@@ -14,6 +14,7 @@ import type { ProjectAccessContext } from "~/types/enterprise";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES } from "./drive-tool-definitions";
 import type { DriveToolMediaResult } from "./gemini-content-builders";
 import { hasMinRole } from "./project-acl.server";
+import { readPdfOutlineOnServer } from "./pdf-text.server";
 import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 
 export { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES };
@@ -141,26 +142,28 @@ export async function executeStorageTool(
       if ("error" in pageRange) return pageRange;
       try {
         const { object, bytes } = await readObject(ctx, fileId);
-        if (object.contentType === "application/pdf" && isPdfToolPageRangeSet(pageRange)) {
+        const mimeType = /\.pdf$/i.test(fileId) ? "application/pdf" : object.contentType;
+        if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
+          if (args.outlineOnly === true) return await readPdfOutlineOnServer(new Uint8Array(bytes));
           return await pdfPagesMediaResult(new Uint8Array(bytes), fileId, pageRange, MAX_INLINE_DATA_BYTES);
         }
-        if (isGeminiSupportedMedia(object.contentType)) {
+        if (isGeminiSupportedMedia(mimeType)) {
           if (object.size > MAX_INLINE_DATA_BYTES) {
             return {
-              error: `File is too large (${Math.round(object.size / 1024 / 1024)}MB). Maximum supported size is 20MB.${object.contentType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}`,
+              error: `File is too large (${Math.round(object.size / 1024 / 1024)}MB). Maximum supported size is 20MB.${mimeType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}`,
             };
           }
           return {
             __mediaData: {
-              mimeType: object.contentType,
+              mimeType,
               base64: Buffer.from(bytes).toString("base64"),
               fileName: fileId,
             },
           } satisfies DriveToolMediaResult;
         }
-        if (!isTextualMimeType(object.contentType)) {
+        if (!isTextualMimeType(mimeType)) {
           return {
-            error: `Cannot read file of type '${object.contentType}'. Supported formats: text files, images, audio, video, and PDF.`,
+            error: `Cannot read file of type '${mimeType}'. Supported formats: text files, images, audio, video, and PDF.`,
           };
         }
         return { content: decode(bytes) };

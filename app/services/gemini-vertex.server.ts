@@ -20,7 +20,7 @@ import { geminiMcpResponse, mcpImagesForCall, mcpImageChunks, openAiMcpImages } 
  * See docs/enterprise.md §8.
  */
 
-import { FinishReason, type Part, type Tool } from "@google/genai";
+import { createPartFromFunctionResponse, createFunctionResponsePartFromBase64, FinishReason, type Part, type Tool } from "@google/genai";
 import type {
   Message,
   StreamChunk,
@@ -33,9 +33,11 @@ import { createVertexClient, getVertexAccessToken } from "./vertex-ai.server";
 import {
   getThinkingConfig,
   messagesToContents,
+  isDriveToolMediaResult,
   sanitizeToolResult,
   toolsToGeminiFormat,
 } from "./gemini-content-builders";
+import { pdfTextForOpenModel } from "./pdf-text.server";
 import { callWithVertexRetry } from "./vertex-retry.server";
 import {
   buildInlineSchemaPrompt,
@@ -766,12 +768,14 @@ async function* streamOpenModelWithTools(
       const media = mcpImagesForCall(toolCall.name, result);
       if (media) images.push(...media.mcpImages);
       yield* mcpImageChunks(media);
-      const toolResult = { toolCallId: toolCall.id, result: media ? media.textResult : result };
+      const pdf = isDriveToolMediaResult(result) && result.__mediaData.mimeType === "application/pdf" ? result.__mediaData : undefined;
+      const displayResult = pdf ? { mediaFile: pdf.fileName, mimeType: pdf.mimeType } : result;
+      const toolResult = { toolCallId: toolCall.id, result: media ? media.textResult : displayResult };
       yield { type: "tool_result", toolResult };
       messages.push({
         role: "tool",
         tool_call_id: toolCall.id,
-        content: JSON.stringify({ result: sanitizeToolResult(toolResult.result) }),
+        content: JSON.stringify({ result: sanitizeToolResult(pdf ? await pdfTextForOpenModel(pdf) : toolResult.result) }),
       });
     }
     if (images.length) messages.push({ role: "user", content: openAiMcpImages(images) });
@@ -1175,6 +1179,14 @@ export async function* streamWithTools(
           yield* mcpImageChunks(media);
           yield { type: "tool_result", toolResult: { toolCallId: toolCall.id, result: media.textResult } };
           responseParts.push(geminiMcpResponse(fc.name, toolCall.id, media));
+          continue;
+        }
+        if (isDriveToolMediaResult(result) && result.__mediaData.mimeType === "application/pdf") {
+          const { fileName, mimeType, base64 } = result.__mediaData;
+          yield { type: "tool_result", toolResult: { toolCallId: toolCall.id, result: { mediaFile: fileName, mimeType } } };
+          responseParts.push(createPartFromFunctionResponse(toolCall.id, fc.name, { fileName }, [
+            createFunctionResponsePartFromBase64(base64, mimeType),
+          ]));
           continue;
         }
         yield {

@@ -14,6 +14,7 @@ import { getFileListFromMeta, upsertFileInMeta } from "./sync-meta.server";
 export { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES } from "./drive-tool-definitions";
 export type { DriveToolMediaResult } from "./gemini-chat-core";
 import type { DriveToolMediaResult } from "./gemini-chat-core";
+import { readPdfOutlineOnServer } from "./pdf-text.server";
 import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 
 const GEMINI_MEDIA_PREFIXES = ["image/", "audio/", "video/"];
@@ -71,29 +72,31 @@ export async function executeDriveTool(
       const pageRange = pdfToolPageRangeFromArgs(args);
       if ("error" in pageRange) return pageRange;
       const metadata = await getFileMetadata(accessToken, fileId, { signal: abortSignal });
-      if (metadata.mimeType === "application/pdf" && isPdfToolPageRangeSet(pageRange)) {
+      const mimeType = /\.pdf$/i.test(metadata.name) ? "application/pdf" : metadata.mimeType;
+      if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
         const rawRes = await readFileRaw(accessToken, fileId, { signal: abortSignal });
         const bytes = new Uint8Array(await rawRes.arrayBuffer());
+        if (args.outlineOnly === true) return await readPdfOutlineOnServer(bytes);
         return await pdfPagesMediaResult(bytes, metadata.name, pageRange, MAX_INLINE_DATA_BYTES);
       }
-      if (isGeminiSupportedMedia(metadata.mimeType)) {
+      if (isGeminiSupportedMedia(mimeType)) {
         const fileSize = metadata.size ? parseInt(metadata.size, 10) : 0;
         if (fileSize > MAX_INLINE_DATA_BYTES) {
-          return { error: `File is too large (${Math.round(fileSize / 1024 / 1024)}MB). Maximum supported size is 20MB.${metadata.mimeType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}` };
+          return { error: `File is too large (${Math.round(fileSize / 1024 / 1024)}MB). Maximum supported size is 20MB.${mimeType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}` };
         }
         const rawRes = await readFileRaw(accessToken, fileId, { signal: abortSignal });
         const buf = await rawRes.arrayBuffer();
         const base64 = Buffer.from(buf).toString("base64");
         return {
           __mediaData: {
-            mimeType: metadata.mimeType,
+            mimeType,
             base64,
             fileName: metadata.name,
           },
         } satisfies DriveToolMediaResult;
       }
-      if (!isTextualMimeType(metadata.mimeType)) {
-        return { error: `Cannot read file of type '${metadata.mimeType}'. Supported formats: text files, images, audio, video, and PDF.` };
+      if (!isTextualMimeType(mimeType)) {
+        return { error: `Cannot read file of type '${mimeType}'. Supported formats: text files, images, audio, video, and PDF.` };
       }
       const content = await readFile(accessToken, fileId, { signal: abortSignal });
       return { content };

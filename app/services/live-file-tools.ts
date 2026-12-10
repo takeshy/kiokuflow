@@ -148,7 +148,12 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
         const from = positive(args.startPage, 1), requestedTo = positive(args.endPage, from + 7);
         if (requestedTo < from || requestedTo - from >= 16) throw new Error("Read PDFs in ranges of at most 16 pages.");
         const bytes = await readBytes(file.id, signal); checkScope();
-        const { extractPdfTextInBrowser } = await import("~/engine/local-handlers/pdfText");
+        const { extractPdfTextInBrowser, readPdfOutlineInBrowser } = await import("~/engine/local-handlers/pdfText");
+        if (args.outlineOnly === true) {
+          const outline = await readPdfOutlineInBrowser(bytes, positive(args.startBookmark, 1));
+          checkScope();
+          return outline;
+        }
         const pdf = await extractPdfTextInBrowser(bytes, total => {
           if (from > total) throw new Error("The requested PDF page does not exist.");
           return { from, to: Math.min(total, requestedTo) };

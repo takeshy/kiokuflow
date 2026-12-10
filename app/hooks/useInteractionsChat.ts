@@ -31,6 +31,31 @@ import { buildOkfDocumentTool, executeReadOkfDocumentTool } from "./okfDocumentT
 import { getWorkflowNodeSpec } from "~/engine/workflowSpec";
 import { executeTimelineTool, TIMELINE_TOOL_DEFINITIONS } from "~/services/system-timeline";
 
+type InteractionToolResult = { callId: string; name: string; result: unknown };
+const RESUME_BODY_BYTES = 32 * 1024 * 1024 - 1024;
+const PDF_RETRY = { error: "This PDF did not fit in the combined request. Retry separately or read fewer pages with startPage and endPage." };
+
+/** Reserve space for every result, including retry messages, before adding PDF data. */
+export function fitInteractionPdfResults(body: Record<string, unknown>, results: InteractionToolResult[], maxBytes = RESUME_BODY_BYTES) {
+  const fitted = results.map(entry => isDriveToolMediaResult(entry.result) && entry.result.__mediaData.mimeType === "application/pdf"
+    ? { ...entry, result: PDF_RETRY } : entry);
+  if (fitted.every((entry, i) => entry === results[i])) return fitted;
+  const jsonSize = (value: unknown) => new Blob([JSON.stringify(value)]).size;
+  let remaining = maxBytes - jsonSize({ ...body, toolResults: fitted });
+  if (remaining < 0) throw new Error("Tool results exceed the resume request limit even without PDF data. Retry with fewer files or a shorter message.");
+  for (const [i, entry] of results.entries()) {
+    if (fitted[i] === entry || !isDriveToolMediaResult(entry.result)) continue;
+    const media = entry.result.__mediaData;
+    // Base64 is ASCII and needs no JSON escaping.
+    const extra = media.base64.length + jsonSize({ ...entry.result, __mediaData: { ...media, base64: "" } }) - jsonSize(PDF_RETRY);
+    if (extra <= remaining) {
+      fitted[i] = entry;
+      remaining -= extra;
+    }
+  }
+  return fitted;
+}
+
 export interface InteractionsChatOptions {
   model: ModelType;
   canUseProxy: boolean;
@@ -452,7 +477,7 @@ export async function* executeInteractionsChat(
   let currentFunctionCallLimit = maxFunctionCalls;
   let lastLimitExtensionPromptLimit: number | null = null;
   let currentInteractionId = previousInteractionId;
-  let toolResults: Array<{ callId: string; name: string; result: unknown }> | undefined;
+  let toolResults: InteractionToolResult[] | undefined;
   let shouldStopAfterRound = false;
 
   // Accumulate usage across rounds
@@ -499,8 +524,27 @@ export async function* executeInteractionsChat(
 
     if (toolResults) {
       // Resume: send tool results + current interaction ID
-      requestBody.toolResults = toolResults;
       requestBody.currentInteractionId = currentInteractionId;
+      // The interaction already holds the history. The route still uses the last user text for RAG.
+      const lastUser = messages.slice().reverse().find(message => message.role === "user");
+      if (currentInteractionId && lastUser) {
+        requestBody.messages = [{ role: lastUser.role, content: lastUser.content, timestamp: lastUser.timestamp }];
+      }
+      let fitted: InteractionToolResult[];
+      try {
+        fitted = fitInteractionPdfResults(requestBody, toolResults);
+      } catch (error) {
+        yield { type: "error", error: error instanceof Error ? error.message : String(error) };
+        yield { type: "done", interactionId: currentInteractionId };
+        return;
+      }
+      for (const [i, entry] of toolResults.entries()) {
+        if (!isDriveToolMediaResult(entry.result) || entry.result.__mediaData.mimeType !== "application/pdf") continue;
+        const { fileName, mimeType } = entry.result.__mediaData;
+        const result = fitted[i] === entry ? { mediaFile: fileName, mimeType } : fitted[i].result;
+        yield { type: "tool_result", toolResult: { toolCallId: entry.callId, result } };
+      }
+      requestBody.toolResults = fitted;
     } else {
       // Initial: send previous interaction ID for chaining
       requestBody.previousInteractionId = currentInteractionId;
@@ -624,7 +668,8 @@ export async function* executeInteractionsChat(
 
     const callsToExecute = pendingToolCalls.slice(0, remainingBefore);
     const skippedCount = pendingToolCalls.length - callsToExecute.length;
-    const results: Array<{ callId: string; name: string; result: unknown }> = [];
+    const results: InteractionToolResult[] = [];
+    let pendingPdfBytes = 0;
 
     for (const fc of callsToExecute) {
       yield { type: "tool_call", toolCall: fc };
@@ -645,6 +690,18 @@ export async function* executeInteractionsChat(
         continue;
       }
       if (isDriveToolMediaResult(result)) {
+        if (result.__mediaData.mimeType === "application/pdf") {
+          // Avoid retaining an arbitrarily large batch before we size its final JSON envelope.
+          const size = result.__mediaData.base64.length;
+          if (pendingPdfBytes + size > RESUME_BODY_BYTES) {
+            results.push({ callId: fc.id, name: fc.name, result: PDF_RETRY });
+            yield { type: "tool_result", toolResult: { toolCallId: fc.id, result: PDF_RETRY } };
+          } else {
+            pendingPdfBytes += size;
+            results.push({ callId: fc.id, name: fc.name, result });
+          }
+          continue;
+        }
         yield {
           type: "tool_result",
           toolResult: {
@@ -652,7 +709,11 @@ export async function* executeInteractionsChat(
             result: { mediaFile: result.__mediaData.fileName, mimeType: result.__mediaData.mimeType },
           },
         };
-        results.push({ callId: fc.id, name: fc.name, result: { fileName: result.__mediaData.fileName } });
+        results.push({
+          callId: fc.id,
+          name: fc.name,
+          result: { fileName: result.__mediaData.fileName },
+        });
       } else {
         yield {
           type: "tool_result",

@@ -1,10 +1,10 @@
-import { createPdfjsTextExtractor } from "../pdfPages";
+import { createPdfjsTextExtractor, createPdfOutlineReader } from "../pdfPages";
 
 /**
  * pdf.js text extraction in the browser. pdfjs-dist sets up its worker at module
  * scope, so it is imported on first use to keep it out of the server bundle.
  */
-export const extractPdfTextInBrowser = createPdfjsTextExtractor(async () => {
+async function loadPdfjs() {
   const [pdfjs, worker] = await Promise.all([
     import("pdfjs-dist"),
     import("pdfjs-dist/build/pdf.worker.min.mjs?url"),
@@ -23,4 +23,7 @@ export const extractPdfTextInBrowser = createPdfjsTextExtractor(async () => {
       wasmUrl: `${assetBase}wasm/`,
     },
   };
-});
+}
+
+export const extractPdfTextInBrowser = createPdfjsTextExtractor(loadPdfjs);
+export const readPdfOutlineInBrowser = createPdfOutlineReader(loadPdfjs);
