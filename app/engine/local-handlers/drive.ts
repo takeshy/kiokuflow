@@ -22,7 +22,7 @@ import {
 import { isBinaryMimeType } from "~/services/sync-client-utils";
 import { readPdfForWorkflow, wantsPdfPages } from "../pdfPages";
 import { base64ToBytes } from "~/utils/media-utils";
-import { extractPdfTextInBrowser } from "./pdfText";
+import { extractPdfTextInBrowser, withPdfPagesInBrowser } from "./pdfText";
 
 function parseDuration(duration: string): number | null {
   const match = duration.match(/^(\d+)\s*(d|h|m)$/);
@@ -53,7 +53,7 @@ export async function handleDriveReadNodeLocal(
   const file = await resolveFileLocal(pathRaw, context, { tryMdExtension: true });
   if (wantsPdfPages(node, file.name, file.mimeType)) {
     const bytes = base64ToBytes(await readFileBinaryLocal(file.id));
-    return await readPdfForWorkflow(node, context, file, bytes, extractPdfTextInBrowser);
+    return await readPdfForWorkflow(node, context, file, bytes, extractPdfTextInBrowser, withPdfPagesInBrowser);
   }
   if (!saveTo) throw new Error("drive-read node missing 'saveTo' property");
 

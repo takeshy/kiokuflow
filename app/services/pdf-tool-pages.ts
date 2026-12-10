@@ -1,7 +1,6 @@
-// read_drive_file page ranges for PDFs (browser-safe: pdf-lib only)
+// read_drive_file page ranges for PDFs
 
-import { PDFDocument } from "pdf-lib";
-import { extractPdfPageRange, resolvePdfPageRange } from "~/engine/pdfPages";
+import { type createPdfToolTextReader, type WithPdfPages, resolvePdfPageRange } from "~/engine/pdfPages";
 import { bytesToBase64 } from "~/utils/media-utils";
 import type { DriveToolMediaResult } from "./gemini-content-builders";
 
@@ -49,20 +48,21 @@ export async function pdfPagesMediaResult(
   fileName: string,
   range: PdfToolPageRange,
   maxBytes: number,
+  withPages: WithPdfPages,
 ): Promise<DriveToolMediaResult | { error: string }> {
-  let totalPages: number;
+  let selection;
   try {
-    totalPages = (await PDFDocument.load(bytes, { ignoreEncryption: true })).getPageCount();
-  } catch {
-    return { error: `Failed to read the pages of PDF: ${fileName}` };
-  }
-  let from: number, to: number;
-  try {
-    ({ from, to } = resolvePdfPageRange(range.start, range.end, totalPages, fileName));
+    selection = await withPages(bytes, async source => {
+      const { from, to } = resolvePdfPageRange(range.start, range.end, source.totalPages, fileName);
+      return { totalPages: source.totalPages, from, to, excerpt: await source.extract(from, to) };
+    });
   } catch (error) {
-    return { error: error instanceof Error ? error.message : String(error) };
+    if (error instanceof Error && error.name === "PasswordException") {
+      return { error: `A password is required to open ${fileName}. Provide an unlocked copy.` };
+    }
+    return { error: `Failed to read the pages of ${fileName}: ${error instanceof Error ? error.message : "invalid PDF"}` };
   }
-  const excerpt = await extractPdfPageRange(bytes, from, to);
+  const { totalPages, from, to, excerpt } = selection;
   if (excerpt.length > maxBytes) {
     return {
       error: `Pages ${from}-${to} of ${fileName} are too large (${Math.round(excerpt.length / 1024 / 1024)}MB). Read a narrower page range.`,
@@ -77,4 +77,16 @@ export async function pdfPagesMediaResult(
       fileName: `${base.replace(/\.[^.]+$/, "")} (pages ${from}-${to} of ${totalPages}).pdf`,
     },
   };
+}
+
+/** Extract prose or render a scan from the original file before attempting a native excerpt. */
+export async function pdfPagesForReading(
+  bytes: Uint8Array, fileName: string, range: PdfToolPageRange, maxBytes: number,
+  readText: ReturnType<typeof createPdfToolTextReader>, withPages: WithPdfPages, format: "text" | "image",
+) {
+  try {
+    return await readText(bytes, fileName, range.start, range.end, 0, format === "image" ? "image" : "auto");
+  } catch {
+    return pdfPagesMediaResult(bytes, fileName, range, maxBytes, withPages);
+  }
 }

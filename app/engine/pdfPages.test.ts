@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { readPdfForWorkflow, resolvePdfPageRange, wantsPdfPages } from "./pdfPages";
-import { extractPdfTextOnServer } from "~/services/pdf-text.server";
+import { extractPdfTextOnServer, withPdfPagesOnServer } from "~/services/pdf-text.server";
 import type { ExecutionContext, WorkflowNode } from "./types";
 
 async function buildPdf(...bodies: string[]): Promise<Uint8Array> {
@@ -36,21 +36,21 @@ test("drive-read reads a PDF page range as labelled text", async () => {
   const context: ExecutionContext = { variables: new Map([["page", 2]]) };
   const summary = await readPdfForWorkflow(
     node({ startPage: "{{page}}", endPage: "3", saveTo: "text", savePageCountTo: "total", saveEndPageTo: "readTo" }),
-    context, file, await book(), extractPdfTextOnServer,
+    context, file, await book(), extractPdfTextOnServer, withPdfPagesOnServer,
   );
   assert.equal(context.variables.get("text"), "[Page 2]\npage two\n\n[Page 3]\npage three");
   assert.equal(context.variables.get("total"), 4);
   assert.equal(context.variables.get("readTo"), 3);
   assert.equal(summary.startPage, 2);
 
-  await readPdfForWorkflow(node({ startPage: "3", endPage: "99", saveEndPageTo: "readTo" }), context, file, await book(), extractPdfTextOnServer);
+  await readPdfForWorkflow(node({ startPage: "3", endPage: "99", saveEndPageTo: "readTo" }), context, file, await book(), extractPdfTextOnServer, withPdfPagesOnServer);
   assert.equal(context.variables.get("readTo"), 4);
 });
 
 test("drive-read with only savePageCountTo counts pages", async () => {
   const context: ExecutionContext = { variables: new Map() };
   const extract = () => Promise.reject(new Error("text must not be extracted"));
-  await readPdfForWorkflow(node({ savePageCountTo: "total" }), context, file, await book(), extract);
+  await readPdfForWorkflow(node({ savePageCountTo: "total" }), context, file, await book(), extract, withPdfPagesOnServer);
   assert.equal(context.variables.get("total"), 4);
 });
 
@@ -58,7 +58,7 @@ test("drive-read format pdf returns an excerpt as FileExplorerData", async () =>
   const context: ExecutionContext = { variables: new Map() };
   const summary = await readPdfForWorkflow(
     node({ startPage: "2", endPage: "3", format: "pdf", saveTo: "excerpt" }),
-    context, file, await book(), extractPdfTextOnServer,
+    context, file, await book(), extractPdfTextOnServer, withPdfPagesOnServer,
   );
   const data = JSON.parse(String(context.variables.get("excerpt")));
   assert.equal(data.id, "file-id");
@@ -77,6 +77,6 @@ test("drive-read rejects invalid page properties", async () => {
     { startPage: "5", saveTo: "t" },
     { format: "markdown", saveTo: "t" },
   ]) {
-    await assert.rejects(readPdfForWorkflow(node(properties), context, file, await book(), extractPdfTextOnServer));
+    await assert.rejects(readPdfForWorkflow(node(properties), context, file, await book(), extractPdfTextOnServer, withPdfPagesOnServer));
   }
 });

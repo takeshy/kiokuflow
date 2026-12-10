@@ -59,19 +59,62 @@ export function resolvePdfPageRange(
   return { from, to };
 }
 
-async function loadPdf(bytes: Uint8Array): Promise<PDFDocument> {
-  return await PDFDocument.load(bytes, { ignoreEncryption: true });
+interface PdfPageSource {
+  totalPages: number;
+  extract(from: number, to: number): Promise<Uint8Array>;
+}
+export type WithPdfPages = <T>(bytes: Uint8Array, read: (source: PdfPageSource) => Promise<T>) => Promise<T>;
+
+async function copyPlainPages(doc: PDFDocument, from: number, to: number) {
+  const excerpt = await PDFDocument.create();
+  const pages = await excerpt.copyPages(doc, Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i));
+  for (const page of pages) excerpt.addPage(page);
+  return excerpt.save();
 }
 
-export async function extractPdfPageRange(bytes: Uint8Array, from: number, to: number): Promise<Uint8Array> {
-  const source = await loadPdf(bytes);
-  const excerpt = await PDFDocument.create();
-  const pages = await excerpt.copyPages(
-    source,
-    Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i),
-  );
-  for (const page of pages) excerpt.addPage(page);
-  return await excerpt.save();
+/** Use the PDF.js page editor for encrypted streams and page annotations.
+ * Its destination mapping drops links outside the selection. pdf-lib can
+ * copy plain pages without annotations directly, without loading a worker. */
+export function createPdfPageSource(load: LoadPdfjs): WithPdfPages {
+  return async (bytes, read) => {
+    // pdf-lib rejects encrypted PDFs by default. Never feed encrypted streams to copyPages.
+    const plain = await PDFDocument.load(bytes).catch(() => undefined);
+    if (plain && plain.getPages().every(page => !page.node.Annots()?.size())) {
+      return read({ totalPages: plain.getPageCount(), extract: (from, to) => copyPlainPages(plain, from, to) });
+    }
+    const { pdfjs, options } = await load();
+    const task = pdfjs.getDocument({ ...options, data: Uint8Array.from(bytes) });
+    try {
+      const doc = await task.promise;
+      // The page editor also exports document-level embedded files. Excerpts
+      // are page-only, so omit this material even when it occurs in a portfolio.
+      const attachments = await doc.getAttachments();
+      return await read({
+        totalPages: doc.numPages,
+        async extract(from, to) {
+          if (attachments?.size && !plain) {
+            // Keep only the visible pages of an encrypted portfolio. Copying its
+            // encrypted object streams with pdf-lib would corrupt their contents.
+            const excerpt = await PDFDocument.create();
+            for (let i = from; i <= to; i++) {
+              const page = await doc.getPage(i);
+              const { width, height } = page.getViewport({ scale: 1 });
+              const image = await excerpt.embedJpg(await renderToolPage(doc, page));
+              excerpt.addPage([width, height]).drawImage(image, { x: 0, y: 0, width, height });
+              page.cleanup();
+            }
+            return excerpt.save();
+          }
+          const data = await doc.extractPages([{ document: null, includePages: [[from - 1, to - 1]] }]);
+          if (!data?.length) throw new Error("Could not extract the selected PDF pages.");
+          if (attachments?.size) return copyPlainPages(await PDFDocument.load(data), 1, to - from + 1);
+          return data;
+        },
+      });
+    } finally {
+      await task.destroy();
+    }
+  };
 }
 
 /** Names the excerpt of a PDF so different ranges of one file stay distinct. */
@@ -92,6 +135,7 @@ export async function readPdfForWorkflow(
   file: { id?: string; name: string },
   bytes: Uint8Array,
   extractText: PdfTextExtractor,
+  withPages: WithPdfPages,
 ): Promise<Record<string, unknown>> {
   const saveTo = node.properties["saveTo"];
   const savePageCountTo = node.properties["savePageCountTo"];
@@ -110,7 +154,7 @@ export async function readPdfForWorkflow(
   }
 
   if (!saveTo && !saveEndPageTo) {
-    const totalPages = (await loadPdf(bytes)).getPageCount();
+    const totalPages = await withPages(bytes, async source => source.totalPages);
     context.variables.set(savePageCountTo!, totalPages);
     return { path: file.name, totalPages };
   }
@@ -131,9 +175,10 @@ export async function readPdfForWorkflow(
     return { path: file.name, totalPages, startPage: from, endPage: to, text };
   }
 
-  const totalPages = (await loadPdf(bytes)).getPageCount();
-  const { from, to } = resolvePdfPageRange(startPage, endPage, totalPages, file.name);
-  const excerpt = await extractPdfPageRange(bytes, from, to);
+  const { totalPages, from, to, excerpt } = await withPages(bytes, async source => {
+    const { from, to } = resolvePdfPageRange(startPage, endPage, source.totalPages, file.name);
+    return { totalPages: source.totalPages, from, to, excerpt: await source.extract(from, to) };
+  });
   const basename = pdfPagesFileName(file.name.split("/").pop() || file.name, from, to);
   const fileData: FileExplorerData = {
     ...(file.id ? { id: file.id } : {}),
@@ -241,6 +286,105 @@ export function createPdfjsTextExtractor(
         pages.push({ number, text });
       }
       return { totalPages: doc.numPages, from, to, pages };
+    } finally {
+      await task.destroy();
+    }
+  };
+}
+
+// Keep one tool response within a small part of the open model's context.
+const MAX_PDF_TEXT_BYTES = 16 * 1024;
+const encoder = new TextEncoder();
+const NO_TEXT = "[No extractable text on this page. Use a PDF-capable model to read scanned pages.]";
+
+async function boundedPageText(page: import("pdfjs-dist").PDFPageProxy, budget: number): Promise<string | null> {
+  let text = "";
+  let bytes = 0;
+  function append(chunk: import("pdfjs-dist/types/src/display/api").TextContent) {
+    for (const item of chunk.items) {
+      if (!("str" in item)) continue;
+      const part = item.str + (item.hasEOL ? "\n" : "");
+      bytes += encoder.encode(part).length;
+      if (bytes > budget) return false;
+      text += part;
+    }
+    return true;
+  }
+  if (page.isPureXfa) {
+    if (!append(await page.getTextContent())) return null;
+  } else {
+    const reader = page.streamTextContent().getReader();
+    let fits = true;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        // Drain the current page before destroying the PDF.js worker. Discard
+        // all subsequent chunks once full, and never open the following page.
+        if (fits) fits = append(value);
+      }
+      if (!fits) return null;
+    } finally {
+      reader.releaseLock();
+    }
+  }
+  const content = text.trim() || NO_TEXT;
+  return encoder.encode(content).length <= budget ? content : null;
+}
+
+async function renderToolPage(doc: import("pdfjs-dist").PDFDocumentProxy, page: import("pdfjs-dist").PDFPageProxy) {
+  const raw = page.getViewport({ scale: 1 });
+  const viewport = page.getViewport({ scale: Math.min(2, 2000 / Math.max(raw.width, raw.height)) });
+  type Surface = { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D };
+  const factory = doc.canvasFactory as { create(width: number, height: number): Surface; destroy(surface: Surface): void };
+  const surface = factory.create(Math.ceil(viewport.width), Math.ceil(viewport.height));
+  try {
+    await page.render({ canvas: null, canvasContext: surface.context, viewport }).promise;
+    const url = surface.canvas.toDataURL("image/jpeg", 0.88);
+    if (!url.startsWith("data:image/jpeg;base64,")) throw new Error("Could not encode the PDF page image.");
+    return url.slice("data:image/jpeg;base64,".length);
+  } finally {
+    factory.destroy(surface);
+  }
+}
+
+/** Read bounded, labelled text directly from the source PDF. The offset is
+ * used only when the caller already has an excerpt of the original. */
+export function createPdfToolTextReader(load: LoadPdfjs) {
+  return async (bytes: Uint8Array, fileName: string, start: number, end: number, pageOffset = 0, mode: "textOnly" | "auto" | "image" = "textOnly") => {
+    const { pdfjs, options } = await load();
+    const task = pdfjs.getDocument({ ...options, data: Uint8Array.from(bytes) });
+    try {
+      const doc = await task.promise;
+      const { from, to } = resolvePdfPageRange(start, end, doc.numPages, fileName);
+      const requestedEndPage = to + pageOffset;
+      function continuation(last: number) {
+        return last < requestedEndPage ? { truncated: true, nextPage: last + 1, requestedEndPage } : {};
+      }
+      let content = "";
+      let remaining = MAX_PDF_TEXT_BYTES;
+      for (let i = from; i <= to; i++) {
+        const number = i + pageOffset;
+        const label = `${i > from ? "\n\n" : ""}[Page ${number}]\n`;
+        const page = await doc.getPage(i);
+        const text = mode === "image" ? null : await boundedPageText(page, remaining - label.length);
+        if (mode === "image" || (mode === "auto" && (text === NO_TEXT || (text === null && !content)))) {
+          const base64 = await renderToolPage(doc, page);
+          return {
+            fileName,
+            __mediaData: { fileName: `${fileName} (page ${number}).jpg`, mimeType: "image/jpeg", base64 },
+            pdfText: { fileName, content: content + label + "[Read this page from the supplied image.]", ...continuation(number) },
+          };
+        }
+        page.cleanup();
+        if (text === null) {
+          if (!content) return { fileName, error: `Page ${number} alone exceeds the text budget. Use a PDF-capable model to read this page.` };
+          return { fileName, content, ...continuation(number - 1) };
+        }
+        content += label + text;
+        remaining -= label.length + encoder.encode(text).length;
+      }
+      return { fileName, content };
     } finally {
       await task.destroy();
     }

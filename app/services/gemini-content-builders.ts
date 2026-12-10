@@ -27,6 +27,7 @@ import type {
 import { resolveGeminiThinkingLevel } from "~/types/settings";
 
 export interface DriveToolMediaResult {
+  pdfText?: { fileName: string; content: string; nextPage?: number; requestedEndPage?: number; truncated?: boolean };
   __mediaData: {
     mimeType: string;
     base64: string;

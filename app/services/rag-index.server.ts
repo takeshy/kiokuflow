@@ -7,7 +7,6 @@ import { resolveRagMedia } from "./rag-jev-media.server";
 import { resolveRagTopK, resolveRerankProvider, type RagSearchOverrides } from "./rag-search-options";
 import type { SessionTokens } from "./session.server";
 import { createHash } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
 import { FieldValue } from "@google-cloud/firestore";
 import { getFirestore } from "./firestore.server";
 import { isLocalRuntime } from "./app-runtime.server";
@@ -18,7 +17,7 @@ import { embedRagInputs, VECTOR_DIMENSIONS } from "./rag-provider-embeddings.ser
 import { getFileListFromMeta } from "./sync-meta.server";
 import { readFileBytes } from "./google-drive.server";
 import { getSettings } from "./user-settings.server";
-import { extractPdfTextOnServer } from "./pdf-text.server";
+import { extractPdfTextOnServer, withPdfPagesOnServer } from "./pdf-text.server";
 import { deleteChunksByDocPath, deleteChunksBySetting, markRagIndexChanged } from "./rag-store.server";
 import type { RagEmbeddingInput } from "./rag-embeddings.server";
 import type { RagSetting, RagFileInfo } from "~/types/settings";
@@ -113,15 +112,15 @@ async function prepare(path: string, bytes: Uint8Array, handle: IndexHandle): Pr
     if (!pdf.pages.some((page) => page.text.trim())) {
       if (handle.provider === "openai" || handle.model === "gemini-embedding-001") throw new Error("This PDF has no text layer. Choose Gemini Embedding 2 for scanned PDFs.");
       checkChunkLimit(Math.ceil(pdf.pages.length / 6));
-      const book = await PDFDocument.load(bytes);
-      const chunks: { text: string; input: RagEmbeddingInput }[] = [];
-      for (let page = 0; page < book.getPageCount(); page += 6) {
-        const excerpt = await PDFDocument.create();
-        const last = Math.min(page + 6, book.getPageCount());
-        for (const copied of await excerpt.copyPages(book, Array.from({ length: last - page }, (_, i) => page + i))) excerpt.addPage(copied);
-        chunks.push({ text: `[PDF: ${path}, pages ${page + 1}-${last}] Use read_drive_file for these pages.`, input: { inlineData: { mimeType: "application/pdf", data: Buffer.from(await excerpt.save()).toString("base64") } } });
-      }
-      return chunks;
+      return withPdfPagesOnServer(bytes, async source => {
+        const chunks: { text: string; input: RagEmbeddingInput }[] = [];
+        for (let from = 1; from <= source.totalPages; from += 6) {
+          const to = Math.min(from + 5, source.totalPages);
+          const data = Buffer.from(await source.extract(from, to)).toString("base64");
+          chunks.push({ text: `[PDF: ${path}, pages ${from}-${to}] Use read_drive_file for these pages.`, input: { inlineData: { mimeType: "application/pdf", data } } });
+        }
+        return chunks;
+      });
     }
   } else if (/\.html?$/i.test(path)) text = ragHtmlText(new TextDecoder().decode(bytes));
   else text = extractOfficeText(path, bytes) ?? new TextDecoder().decode(bytes);

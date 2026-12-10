@@ -97,7 +97,15 @@ export async function* openAIChatWithToolsStream(
     if (!input.length) throw new Error("No message to send");
     const definitions = options.disableTools ? [] : tools;
     const knownTools = new Map(definitions.map((tool) => [openAIToolName(tool.name), tool.name]));
-    const requestTools: Item[] = definitions.map((tool) => ({ type: "function", name: openAIToolName(tool.name), description: tool.description, parameters: tool.parameters, strict: false }));
+    const requestTools: Item[] = definitions.map((tool) => {
+      const parameters = tool.name === "read_drive_file" ? {
+        ...tool.parameters, properties: { ...tool.parameters.properties, pdfFormat: {
+          type: "string", enum: ["text", "image", "pdf"],
+          description: "Defaults to the original PDF pages. If the excerpt is unreadable, retry as text for prose or image for visual reading. Continue at nextPage if returned.",
+        } },
+      } : tool.parameters;
+      return { type: "function", name: openAIToolName(tool.name), description: tool.description, parameters, strict: false };
+    });
     if (options.webSearchEnabled) requestTools.push({ type: "web_search" });
     const effort = options.reasoningEffort ?? (options.enableThinking === true ? "high" : "default");
     const baseLimit = Math.max(0, options.functionCallLimits?.maxFunctionCalls ?? 50);
@@ -188,7 +196,7 @@ export async function* openAIChatWithToolsStream(
             const data = result.__mediaData;
             if (data.mimeType.startsWith("image/")) media = imagePart(data.mimeType, data.base64);
             else if (data.mimeType === "application/pdf") media = { type: "input_file", filename: data.fileName, file_data: `data:application/pdf;base64,${data.base64}` };
-            result = { mediaFile: data.fileName, mimeType: data.mimeType, ...(!media ? { error: "This media type cannot be passed to OpenAI chat." } : {}) };
+            result = { ...result.pdfText, mediaFile: data.fileName, mimeType: data.mimeType, ...(!media ? { error: "This media type cannot be passed to OpenAI chat." } : {}) };
           }
         }
         yield { type: "tool_result", toolResult: { toolCallId: call.call_id, result } };

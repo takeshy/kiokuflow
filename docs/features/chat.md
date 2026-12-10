@@ -205,7 +205,7 @@ When enabled, Gemini can call tools during chat. Tool execution happens within t
 
 | Tool | Description |
 |------|-------------|
-| `read_drive_file` | Read file content by ID. For a PDF, optional `startPage` / `endPage` send only that inclusive range (an `endPage` past the last page is clamped); use `outlineOnly` to locate a named section by its PDF bookmarks. The returned excerpt name reports the range and total, e.g. `book (pages 2-3 of 10).pdf`, so a PDF over the 20MB inline limit can be read a few pages at a time |
+| `read_drive_file` | Read file content by ID. For a PDF, optional `startPage` / `endPage` send only that inclusive range (an `endPage` past the last page is clamped); use `outlineOnly` to locate a named section by its PDF bookmarks. The returned excerpt name reports the range and total, e.g. `book (pages 2-3 of 10).pdf`, so a PDF over the 20MB inline limit can be read a few pages at a time. OpenAI chat sends the selected pages as a PDF by default. If needed it can retry as labelled text or a page image, continuing at the returned page number |
 | `search_drive_files` | Search by name or content, with optional folder filter |
 | `list_drive_files` | List files and virtual folders |
 | `create_drive_file` | Create a new file (path separators for virtual folders) |

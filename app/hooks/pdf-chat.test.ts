@@ -221,3 +221,59 @@ test("parallel large PDF reads resume below the HTTP limit and retry the omitted
   assert.equal(chunks.at(-1)?.interactionId, "round-three");
   assert.match(chunks.find(chunk => chunk.toolResult?.toolCallId === "parallel-b")?.toolResult?.result.error, /fewer pages/);
 });
+
+test("OpenAI tool continuations carry the requested prose and a scanned page as model input", async (t) => {
+  const { openAIChatWithToolsStream } = await import("~/services/openai-chat");
+  const { DRIVE_TOOL_DEFINITIONS } = await import("~/services/drive-tool-definitions");
+  const { pdfPagesForReading } = await import("~/services/pdf-tool-pages");
+  const { readPdfToolTextOnServer, withPdfPagesOnServer } = await import("~/services/pdf-text.server");
+  const doc = await PDFDocument.create();
+  for (let n = 1; n <= 36; n++) {
+    const page = doc.addPage();
+    if (n === 25) page.drawRectangle({ x: 50, y: 100, width: 200, height: 30 });
+    else page.drawText(n === 23 ? "Introduction" : `Body of page ${n}`);
+  }
+  const bytes = await doc.save();
+  const fileId = "open-drive-pdf";
+  let requests = 0;
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "/api/openai/responses");
+    const body = JSON.parse(String(init.body));
+    const index = requests++;
+    if (index === 0) {
+      assert.ok(body.tools[0].parameters.properties.pdfFormat.enum.includes("image"));
+    } else {
+      const outputs = body.input.filter((item: { type: string }) => item.type === "function_call_output");
+      const result = JSON.parse(outputs.at(-1).output);
+      if (index === 1) {
+        assert.match(result.content, /\[Page 23\]\nIntroduction/);
+        assert.match(result.content, /\[Page 24\]\nBody of page 24/);
+        assert.match(result.content, /\[Page 25\].*\n\[Read this page from the supplied image/);
+        assert.equal(result.nextPage, 26);
+        assert.equal(result.requestedEndPage, 36);
+        const image = body.input.at(-1).content[0];
+        assert.equal(image.type, "input_image");
+        assert.match(image.image_url, /^data:image\/jpeg;base64,\/9j\//);
+      } else {
+        assert.match(result.content, /^\[Page 26\]\nBody of page 26/);
+        assert.match(result.content, /\[Page 36\]\nBody of page 36$/);
+        assert.ok(!result.content.includes("Body of page 22"));
+        assert.equal(result.nextPage, undefined);
+      }
+    }
+    const output = index < 2 ? [{ type: "function_call", call_id: `read-${index}`, name: "read_drive_file",
+      arguments: JSON.stringify({ fileId, startPage: index ? 26 : 23, endPage: 36, pdfFormat: "text" }),
+    }] : [];
+    return new Response(`data: ${JSON.stringify({ type: "response.completed", response: { output } })}\n\n`);
+  });
+  const chunks = await Array.fromAsync(openAIChatWithToolsStream("gpt-6.2-sol", [{
+    role: "user", timestamp: 0, content: "Introductionの節を翻訳して",
+  }], DRIVE_TOOL_DEFINITIONS.slice(0, 1), undefined, async (_, args) => {
+    assert.equal(args.pdfFormat, "text");
+    // Even when no native excerpt would fit, prose and scans remain readable.
+    return pdfPagesForReading(bytes, "book.pdf", { start: Number(args.startPage), end: Number(args.endPage) }, 1, readPdfToolTextOnServer, withPdfPagesOnServer, args.pdfFormat as "text");
+  }));
+  assert.ok(!chunks.some(chunk => chunk.type === "error"), JSON.stringify(chunks.filter(chunk => chunk.type === "error")));
+  assert.equal(requests, 3);
+  assert.equal(chunks.at(-1)?.type, "done");
+});

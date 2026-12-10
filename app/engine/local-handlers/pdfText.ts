@@ -1,4 +1,4 @@
-import { createPdfjsTextExtractor, createPdfOutlineReader } from "../pdfPages";
+import { createPdfPageSource, createPdfjsTextExtractor, createPdfOutlineReader, createPdfToolTextReader } from "../pdfPages";
 
 /**
  * pdf.js text extraction in the browser. pdfjs-dist sets up its worker at module
@@ -25,5 +25,7 @@ async function loadPdfjs() {
   };
 }
 
+export const withPdfPagesInBrowser = createPdfPageSource(loadPdfjs);
 export const extractPdfTextInBrowser = createPdfjsTextExtractor(loadPdfjs);
 export const readPdfOutlineInBrowser = createPdfOutlineReader(loadPdfjs);
+export const readPdfToolTextInBrowser = createPdfToolTextReader(loadPdfjs);

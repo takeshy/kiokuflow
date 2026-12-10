@@ -11,7 +11,7 @@ import { assertRagAccess } from "./rag-access.server";
 
 import { listObjects, readObject } from "./gcs-storage.server";
 import { createHash } from "node:crypto";
-import { PDFDocument } from "pdf-lib";
+import { withPdfPagesOnServer } from "./pdf-text.server";
 import type { ProjectAccessContext } from "~/types/enterprise";
 import { generateEmbeddings, type RagEmbeddingInput } from "./rag-embeddings.server";
 import {
@@ -177,40 +177,20 @@ async function splitPdfIntoChunks(params: {
   fileName: string;
   mimeType: string;
 }): Promise<PreparedRagChunk[]> {
-  const pdfDoc = await PDFDocument.load(params.bytes, { ignoreEncryption: true });
-  const totalPages = pdfDoc.getPageCount();
-  const chunks: PreparedRagChunk[] = [];
-
-  for (let start = 0; start < totalPages; start += PDF_CHUNK_MAX_PAGES) {
-    const end = Math.min(start + PDF_CHUNK_MAX_PAGES, totalPages);
-    const chunkDoc = await PDFDocument.create();
-    const pages = await chunkDoc.copyPages(
-      pdfDoc,
-      Array.from({ length: end - start }, (_, i) => start + i),
-    );
-    for (const page of pages) {
-      chunkDoc.addPage(page);
+  return withPdfPagesOnServer(params.bytes, async source => {
+    const chunks: PreparedRagChunk[] = [];
+    for (let from = 1; from <= source.totalPages; from += PDF_CHUNK_MAX_PAGES) {
+      const to = Math.min(from + PDF_CHUNK_MAX_PAGES - 1, source.totalPages);
+      const bytes = await source.extract(from, to);
+      const pageLabel = `pages ${from}-${to} of ${source.totalPages}`;
+      chunks.push({
+        text: `[Pdf: ${params.fileName} (${pageLabel})]`,
+        input: { inlineData: { mimeType: params.mimeType, data: bytesToBase64(bytes) } },
+        metadata: { contentKind: "pdf", mimeType: params.mimeType, pageLabel },
+      });
     }
-
-    const chunkBytes = await chunkDoc.save();
-    const pageLabel = `pages ${start + 1}-${end} of ${totalPages}`;
-    chunks.push({
-      text: `[Pdf: ${params.fileName} (${pageLabel})]`,
-      input: {
-        inlineData: {
-          mimeType: params.mimeType,
-          data: bytesToBase64(chunkBytes),
-        },
-      },
-      metadata: {
-        contentKind: "pdf",
-        mimeType: params.mimeType,
-        pageLabel,
-      },
-    });
-  }
-
-  return chunks;
+    return chunks;
+  });
 }
 
 

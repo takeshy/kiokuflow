@@ -14,8 +14,8 @@ import { getFileListFromMeta, upsertFileInMeta } from "./sync-meta.server";
 export { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES } from "./drive-tool-definitions";
 export type { DriveToolMediaResult } from "./gemini-chat-core";
 import type { DriveToolMediaResult } from "./gemini-chat-core";
-import { readPdfOutlineOnServer } from "./pdf-text.server";
-import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
+import { readPdfOutlineOnServer, readPdfToolTextOnServer, withPdfPagesOnServer } from "./pdf-text.server";
+import { isPdfToolPageRangeSet, pdfPagesForReading, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 
 const GEMINI_MEDIA_PREFIXES = ["image/", "audio/", "video/"];
 const GEMINI_MEDIA_EXACT = new Set(["application/pdf"]);
@@ -73,11 +73,12 @@ export async function executeDriveTool(
       if ("error" in pageRange) return pageRange;
       const metadata = await getFileMetadata(accessToken, fileId, { signal: abortSignal });
       const mimeType = /\.pdf$/i.test(metadata.name) ? "application/pdf" : metadata.mimeType;
-      if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
+      if (mimeType === "application/pdf" && (args.outlineOnly === true || args.pdfFormat === "text" || args.pdfFormat === "image" || isPdfToolPageRangeSet(pageRange))) {
         const rawRes = await readFileRaw(accessToken, fileId, { signal: abortSignal });
         const bytes = new Uint8Array(await rawRes.arrayBuffer());
         if (args.outlineOnly === true) return await readPdfOutlineOnServer(bytes);
-        return await pdfPagesMediaResult(bytes, metadata.name, pageRange, MAX_INLINE_DATA_BYTES);
+        if (args.pdfFormat === "text" || args.pdfFormat === "image") return pdfPagesForReading(bytes, metadata.name, pageRange, MAX_INLINE_DATA_BYTES, readPdfToolTextOnServer, withPdfPagesOnServer, args.pdfFormat);
+        return await pdfPagesMediaResult(bytes, metadata.name, pageRange, MAX_INLINE_DATA_BYTES, withPdfPagesOnServer);
       }
       if (isGeminiSupportedMedia(mimeType)) {
         const fileSize = metadata.size ? parseInt(metadata.size, 10) : 0;

@@ -16,7 +16,7 @@ import {
   getRemoteMetaFiles,
 } from "./drive-local";
 import { getCachedFile, getCachedRemoteMeta, renameCachedFile } from "./indexeddb-cache";
-import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
+import { isPdfToolPageRangeSet, pdfPagesForReading, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 import { base64ToBytes } from "~/utils/media-utils";
 import type { DriveEditProposal, DriveEvent } from "~/engine/local-executor";
 
@@ -120,18 +120,21 @@ export async function executeLocalDriveTool(
       const pageRange = pdfToolPageRangeFromArgs(args);
       if ("error" in pageRange) return pageRange;
 
-      if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
+      if (mimeType === "application/pdf" && (args.outlineOnly === true || args.pdfFormat === "text" || args.pdfFormat === "image" || isPdfToolPageRangeSet(pageRange))) {
         let bytes: Uint8Array;
         try {
           bytes = base64ToBytes(await readFileBinaryLocal(fileId));
         } catch {
           return { error: `Failed to read binary file: ${fileId}` };
         }
+        const { readPdfOutlineInBrowser, readPdfToolTextInBrowser, withPdfPagesInBrowser } = await import("~/engine/local-handlers/pdfText");
         if (args.outlineOnly === true) {
-          const { readPdfOutlineInBrowser } = await import("~/engine/local-handlers/pdfText");
           return await readPdfOutlineInBrowser(bytes);
         }
-        return await pdfPagesMediaResult(bytes, fileName, pageRange, MAX_INLINE_DATA_BYTES);
+        if (args.pdfFormat === "text" || args.pdfFormat === "image") {
+          return pdfPagesForReading(bytes, fileName, pageRange, MAX_INLINE_DATA_BYTES, readPdfToolTextInBrowser, withPdfPagesInBrowser, args.pdfFormat);
+        }
+        return await pdfPagesMediaResult(bytes, fileName, pageRange, MAX_INLINE_DATA_BYTES, withPdfPagesInBrowser);
       }
 
       if (isGeminiSupportedMedia(mimeType)) {

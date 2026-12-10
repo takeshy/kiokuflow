@@ -14,8 +14,8 @@ import type { ProjectAccessContext } from "~/types/enterprise";
 import { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES } from "./drive-tool-definitions";
 import type { DriveToolMediaResult } from "./gemini-content-builders";
 import { hasMinRole } from "./project-acl.server";
-import { readPdfOutlineOnServer } from "./pdf-text.server";
-import { isPdfToolPageRangeSet, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
+import { readPdfOutlineOnServer, readPdfToolTextOnServer, withPdfPagesOnServer } from "./pdf-text.server";
+import { isPdfToolPageRangeSet, pdfPagesForReading, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
 
 export { DRIVE_TOOL_DEFINITIONS, DRIVE_SEARCH_TOOL_NAMES };
 export type { DriveToolMediaResult };
@@ -143,9 +143,10 @@ export async function executeStorageTool(
       try {
         const { object, bytes } = await readObject(ctx, fileId);
         const mimeType = /\.pdf$/i.test(fileId) ? "application/pdf" : object.contentType;
-        if (mimeType === "application/pdf" && (args.outlineOnly === true || isPdfToolPageRangeSet(pageRange))) {
+        if (mimeType === "application/pdf" && (args.outlineOnly === true || args.pdfFormat === "text" || args.pdfFormat === "image" || isPdfToolPageRangeSet(pageRange))) {
           if (args.outlineOnly === true) return await readPdfOutlineOnServer(new Uint8Array(bytes));
-          return await pdfPagesMediaResult(new Uint8Array(bytes), fileId, pageRange, MAX_INLINE_DATA_BYTES);
+          if (args.pdfFormat === "text" || args.pdfFormat === "image") return pdfPagesForReading(new Uint8Array(bytes), fileId, pageRange, MAX_INLINE_DATA_BYTES, readPdfToolTextOnServer, withPdfPagesOnServer, args.pdfFormat);
+          return await pdfPagesMediaResult(new Uint8Array(bytes), fileId, pageRange, MAX_INLINE_DATA_BYTES, withPdfPagesOnServer);
         }
         if (isGeminiSupportedMedia(mimeType)) {
           if (object.size > MAX_INLINE_DATA_BYTES) {
