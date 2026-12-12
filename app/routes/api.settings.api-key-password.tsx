@@ -16,7 +16,7 @@ export async function action({ request }: Route.ActionArgs) {
   const body = await request.json().catch(() => null);
   if (!body || !["setup", "unlock", "change", "lock"].includes(body.action)) return Response.json({ error: "Invalid action" }, { status: 400, headers: responseHeaders });
   if (body.action === "lock") {
-    const session = await setTokens(request, { ...valid, geminiApiKey: "", openaiApiKey: "", jevApiKey: "", compatibleApiKeys: {} });
+    const session = await setTokens(request, { ...valid, geminiApiKey: "", openaiApiKey: "", jevApiKey: "", searchApiKeys: {}, compatibleApiKeys: {} });
     return Response.json({ ok: true, unlocked: false }, { headers: { ...headers, "Set-Cookie": await commitSession(session) } });
   }
   const password = typeof body.password === "string" ? body.password : "";

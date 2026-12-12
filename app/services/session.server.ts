@@ -1,6 +1,6 @@
 import { createCookieSessionStorage, redirect } from "react-router";
 import crypto from "node:crypto";
-import type { ApiPlan, CompatibleProvider } from "~/types/settings";
+import type { ApiPlan, CompatibleProvider, SearchProvider } from "~/types/settings";
 
 const rawSessionSecret = process.env.SESSION_SECRET;
 if (!rawSessionSecret && process.env.NODE_ENV === "production") {
@@ -96,6 +96,7 @@ export interface SessionTokens {
   rootFolderId: string;
   geminiApiKey?: string;
   openaiApiKey?: string;
+  searchApiKeys?: Partial<Record<SearchProvider, string>>;
   jevApiKey?: string;
   compatibleApiKeys?: Partial<Record<CompatibleProvider, string>>;
   apiPlan?: ApiPlan;
@@ -141,6 +142,14 @@ export async function getTokens(request: Request): Promise<SessionTokens | null>
   if (encryptedOpenAIKey && session.get("openaiKeyRootFolderId") === rootFolderId) {
     try { openaiApiKey = decryptApiKey(encryptedOpenAIKey); } catch { /* locked */ }
   }
+  let searchApiKeys: SessionTokens["searchApiKeys"] = {};
+  const encryptedSearch = session.get("searchApiKeys");
+  if (encryptedSearch) {
+    try {
+      const saved = JSON.parse(decryptApiKey(encryptedSearch));
+      if (saved.root === rootFolderId) searchApiKeys = saved.keys;
+    } catch { /* locked */ }
+  }
   let jevApiKey: string | undefined;
   const encryptedJevKey = session.get("jevApiKey") as string | undefined;
   if (encryptedJevKey && session.get("jevKeyRootFolderId") === rootFolderId) {
@@ -178,6 +187,7 @@ export async function getTokens(request: Request): Promise<SessionTokens | null>
     rootFolderId: rootFolderId ?? "",
     geminiApiKey,
     openaiApiKey,
+    searchApiKeys,
     jevApiKey,
     compatibleApiKeys,
     apiPlan,
@@ -221,6 +231,13 @@ export async function setTokens(
     } else {
       session.unset("openaiApiKey");
       session.unset("openaiKeyRootFolderId");
+    }
+  }
+  if (changedRoot || tokens.searchApiKeys !== undefined) {
+    if (!changedRoot && (tokens.searchApiKeys?.tavily || tokens.searchApiKeys?.brave)) {
+      session.set("searchApiKeys", encryptApiKey(JSON.stringify({ root: tokens.rootFolderId, keys: tokens.searchApiKeys })));
+    } else {
+      session.unset("searchApiKeys");
     }
   }
   if (tokens.jevApiKey !== undefined && !changedRoot) {

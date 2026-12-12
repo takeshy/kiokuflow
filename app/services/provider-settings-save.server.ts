@@ -8,18 +8,19 @@ import { encryptApiKeyWithPublicKey } from "./api-key-crypto";
 import { jevDecide } from "./jev-rag.server";
 
 const draft = z.object({ manualModels: z.array(z.string().max(256)).max(500).optional(), apiKey: z.string().max(1024).refine(value => !/[\r\n]/.test(value)), enabledModels: z.array(z.string().min(1).max(256)).max(500), useOpenRouter: z.boolean().optional() });
-const schema = z.object({ openai: draft.optional(), openrouter: draft.optional(), opencodego: draft.optional(), jev: draft.optional() }).strict();
+const searchDraft = z.object({ apiKey: z.string().trim().max(1024).regex(/^[!-~]*$/), remove: z.boolean().optional() });
+const schema = z.object({ tavily: searchDraft.optional(), brave: searchDraft.optional(), openai: draft.optional(), openrouter: draft.optional(), opencodego: draft.optional(), jev: draft.optional() }).strict();
 
 /** Prepare all providers before any write: one failed check must not partially save the form. */
 export async function prepareProviderSettingsSave(settings: UserSettings, tokens: SessionTokens, serialized: FormDataEntryValue | null, signal?: AbortSignal) {
-  const keys = { openaiApiKey: tokens.openaiApiKey, jevApiKey: tokens.jevApiKey, compatibleApiKeys: { ...tokens.compatibleApiKeys } };
+  const keys = { searchApiKeys: { ...tokens.searchApiKeys }, openaiApiKey: tokens.openaiApiKey, jevApiKey: tokens.jevApiKey, compatibleApiKeys: { ...tokens.compatibleApiKeys } };
   if (!serialized) return { settings, keys };
   let value: unknown;
   try { value = typeof serialized === "string" ? JSON.parse(serialized) : null; } catch { throw new Error("Invalid provider settings."); }
   const parsed = schema.safeParse(value);
   if (!parsed.success) throw new Error("Invalid provider settings.");
   if (tokens.currentProjectId && Object.keys(parsed.data).length) throw new Error("Select My Drive to edit provider keys.");
-  const next = { ...settings, compatibleProviders: { ...settings.compatibleProviders } };
+  const next = { ...settings, searchProviders: { ...settings.searchProviders }, compatibleProviders: { ...settings.compatibleProviders } };
   const boundedSignal = signal ? AbortSignal.any([signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000);
   const encrypt = async (key: string) => {
     if (!settings.encryption.publicKey) throw new Error("一般設定で暗号化用の鍵を作成してください。 / Create encryption keys in General first.");
@@ -30,6 +31,16 @@ export async function prepareProviderSettingsSave(settings: UserSettings, tokens
     return key.trim();
   };
   try {
+    for (const provider of ["tavily", "brave"] as const) {
+      const value = parsed.data[provider];
+      if (value?.remove) {
+        delete next.searchProviders[provider];
+        delete keys.searchApiKeys[provider];
+      } else if (value?.apiKey) {
+        next.searchProviders[provider] = await encrypt(value.apiKey);
+        keys.searchApiKeys[provider] = value.apiKey;
+      }
+    }
     if (parsed.data.openai) {
       const value = parsed.data.openai;
       const key = requireKey(value.apiKey || keys.openaiApiKey, "OpenAI");

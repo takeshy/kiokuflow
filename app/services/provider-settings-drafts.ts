@@ -1,8 +1,9 @@
-import { getConfiguredOpenAIModels, isOpenAIChatModel, parseCompatibleModel, type CompatibleProvider, type OpenAIModelEntry, type UserSettings } from "~/types/settings";
+import { getConfiguredOpenAIModels, isOpenAIChatModel, parseCompatibleModel, type CompatibleProvider, type OpenAIModelEntry, type SearchProvider, type UserSettings } from "~/types/settings";
 
-export type EditableProvider = "openai" | "jev" | "openrouter" | "opencodego";
+export type EditableProvider = SearchProvider | "openai" | "jev" | "openrouter" | "opencodego";
 export interface ProviderSettingsDraft {
   apiKey: string;
+  remove?: boolean;
   models: OpenAIModelEntry[];
   manualModels?: string[];
   enabledModels: string[];
@@ -21,6 +22,7 @@ export function createProviderSettingsDrafts(settings: UserSettings): ProviderSe
   const empty = (): ProviderSettingsDraft => ({ apiKey: "", models: [], enabledModels: [], verified: false, dirty: false, useOpenRouter: false });
   return {
     openai: { ...empty(), manualModels: settings.openai?.manualModels, models: settings.openai?.availableModels ?? [], enabledModels: settings.openai ? getConfiguredOpenAIModels(settings.openai).map(model => model.name) : [] },
+    tavily: empty(), brave: empty(),
     jev: { ...empty(), useOpenRouter: settings.jev?.useOpenRouter === true },
     openrouter: { ...empty(), manualModels: settings.compatibleProviders?.openrouter?.manualModels, models: settings.compatibleProviders?.openrouter?.availableModels ?? [], enabledModels: settings.compatibleProviders?.openrouter?.enabledModels ?? [] },
     opencodego: { ...empty(), manualModels: settings.compatibleProviders?.opencodego?.manualModels, models: settings.compatibleProviders?.opencodego?.availableModels ?? [], enabledModels: settings.compatibleProviders?.opencodego?.enabledModels ?? [] },
@@ -29,7 +31,7 @@ export function createProviderSettingsDrafts(settings: UserSettings): ProviderSe
 
 export function serializeProviderSettingsDrafts(drafts: ProviderSettingsDrafts): string {
   return JSON.stringify(Object.fromEntries(Object.entries(drafts).filter(([, draft]) => draft.dirty).map(([provider, draft]) => [provider, {
-    apiKey: draft.apiKey, ...(draft.manualModels?.length ? { manualModels: draft.manualModels } : {}), enabledModels: draft.enabledModels, ...(provider === "jev" ? { useOpenRouter: draft.useOpenRouter } : {}),
+    apiKey: draft.apiKey, ...(draft.remove ? { remove: true } : {}), ...(draft.manualModels?.length ? { manualModels: draft.manualModels } : {}), enabledModels: draft.enabledModels, ...(provider === "jev" ? { useOpenRouter: draft.useOpenRouter } : {}),
   }])));
 }
 

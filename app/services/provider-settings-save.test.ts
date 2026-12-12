@@ -18,6 +18,7 @@ async function request(drafts: unknown, extra: Record<string, string> = {}) {
 }
 const args = (request: Request) => ({ request, params: {}, context: {} }) as never;
 const drafts = {
+  tavily: { apiKey: "new-tavily" }, brave: { apiKey: "new-brave" },
   openai: { apiKey: "new-openai", enabledModels: ["gpt-6.1-sol"] },
   openrouter: { apiKey: "new-router", enabledModels: ["vendor/model"] },
   opencodego: { apiKey: "new-go", enabledModels: ["go/model"] },
@@ -52,7 +53,7 @@ test("Vertex AI can save Neon while the separate Gemini API plan is free", async
   assert.equal(settings.providerDefaultModels?.vertex, GEMINI_4_NEON);
 });
 
-for (const fail of [false, true]) test(`one form Save ${fail ? "keeps all provider settings unchanged on a late verification failure" : "encrypts and saves all four providers and activates newly enabled models"}`, async t => {
+for (const fail of [false, true]) test(`one form Save ${fail ? "keeps all provider settings unchanged on a late verification failure" : "encrypts and saves all providers and activates newly enabled models"}`, async t => {
   clearSettingsCache();
   const initialized = await configureCommonPassword(DEFAULT_USER_SETTINGS, "encryption-password");
   let settings: UserSettings = { ...initialized.settings, apiPlan: "paid" };
@@ -77,11 +78,12 @@ for (const fail of [false, true]) test(`one form Save ${fail ? "keeps all provid
   if (fail) { assert.equal(writes, 0); assert.equal(JSON.stringify(settings), original); return; }
   assert.equal(writes, 1); assert.equal(settings.selectedModel, "opencodego:go/model");
   assert.equal(settings.providerDefaultModels?.openai, "gpt-6.1-sol");
-  for (const [saved, key] of [[settings.openai, "new-openai"], [settings.jev, "new-jev"], [settings.compatibleProviders?.openrouter, "new-router"], [settings.compatibleProviders?.opencodego, "new-go"]] as const) assert.equal(await decryptStoredApiKey(saved, "encryption-password", settings.encryption), key);
+  for (const [saved, key] of [[settings.searchProviders?.tavily, "new-tavily"], [settings.searchProviders?.brave, "new-brave"], [settings.openai, "new-openai"], [settings.jev, "new-jev"], [settings.compatibleProviders?.openrouter, "new-router"], [settings.compatibleProviders?.opencodego, "new-go"]] as const) assert.equal(await decryptStoredApiKey(saved, "encryption-password", settings.encryption), key);
   const tokens = await getTokens(new Request("https://kiokuflow.example", { headers: { Cookie: response.headers.get("Set-Cookie")!.split(";")[0] } }));
+  assert.deepEqual(tokens?.searchApiKeys, { tavily: "new-tavily", brave: "new-brave" });
   assert.equal(tokens?.openaiApiKey, "new-openai"); assert.equal(tokens?.jevApiKey, "new-jev");
   assert.equal(tokens?.compatibleApiKeys?.openrouter, "new-router"); assert.equal(tokens?.compatibleApiKeys?.opencodego, "new-go");
-  assert.doesNotMatch(JSON.stringify(body), /new-openai|new-jev|new-router|new-go|encryptedApiKey/);
+  assert.doesNotMatch(JSON.stringify(body), /new-tavily|new-brave|new-openai|new-jev|new-router|new-go|encryptedApiKey/);
   assert.ok(Object.values(body.providerDrafts).every((draft: unknown) => (draft as { apiKey: string; dirty: boolean }).apiKey === "" && !(draft as { dirty: boolean }).dirty));
 });
 
@@ -121,4 +123,16 @@ test("Jev can use an OpenRouter key configured in the same Save without enabling
   assert.deepEqual(result.settings.compatibleProviders?.openrouter?.enabledModels, []);
   assert.equal(result.keys.compatibleApiKeys.openrouter, "new-router");
   assert.equal(initialized.settings.compatibleProviders?.openrouter, undefined);
+});
+
+test("removing one search key clears only that session key and stored ciphertext", async () => {
+  const { settings } = await configureCommonPassword(DEFAULT_USER_SETTINGS, "encryption-password");
+  const tokens = { rootFolderId: "test", accessToken: "access", refreshToken: "refresh", expiryTime: Date.now() };
+  const saved = await prepareProviderSettingsSave(settings, tokens, JSON.stringify({ tavily: drafts.tavily, brave: drafts.brave }));
+  const changes = createProviderSettingsDrafts(saved.settings);
+  changes.tavily.remove = true;
+  changes.tavily.dirty = true;
+  const cleared = await prepareProviderSettingsSave(saved.settings, { ...tokens, ...saved.keys }, serializeProviderSettingsDrafts(changes));
+  assert.deepEqual(cleared.settings.searchProviders, { brave: saved.settings.searchProviders?.brave });
+  assert.deepEqual(cleared.keys.searchApiKeys, { brave: "new-brave" });
 });

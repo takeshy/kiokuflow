@@ -28,9 +28,11 @@ export interface LiveSession {
   mute(muted: boolean): void;
 }
 
-/** Live follows the saved chat provider; Vertex and compatible services have no Live path. */
-export function getLiveProvider(settings: UserSettings, project: unknown = null): LiveProvider | null {
-  if (project) return null;
-  const provider = activeSettingsProvider(settings);
-  return provider === "apikey" ? "gemini" : provider === "openai" ? "openai" : null;
+/** Only personal API keys can start Live. The chat provider just sets the default. */
+export function getLiveProviders(settings: UserSettings, project: unknown = null, hasGeminiKey = false): LiveProvider[] {
+  if (project) return [];
+  const providers: LiveProvider[] = [];
+  if (hasGeminiKey || settings.encryptedApiKey) providers.push("gemini");
+  if (settings.openai?.encryptedApiKey) providers.push("openai");
+  return activeSettingsProvider(settings) === "openai" ? providers.reverse() : providers;
 }

@@ -1,3 +1,4 @@
+import { EXTERNAL_SEARCH_INSTRUCTIONS, searchWeb } from "~/services/external-search";
 import { chooseChatAdditions } from "~/services/chat-routing";
 import { chatContinuation, chatRequestHistory, lastRetainedFileId } from "~/services/chat-request-history";
 import { SHOW_WEBPAGE_BUILDER } from "~/config/feature-visibility";
@@ -15,7 +16,7 @@ import type {
   McpAppInfo,
   StreamChunk,
 } from "~/types/chat";
-import type { UserSettings, ModelType, DriveToolMode, SlashCommand, GeminiReasoningEffort } from "~/types/settings";
+import type { UserSettings, SearchProvider, ModelType, DriveToolMode, SlashCommand, GeminiReasoningEffort } from "~/types/settings";
 
 import {
   getDefaultModelForPlan,
@@ -28,7 +29,7 @@ import type { TranslationStrings } from "~/i18n/translations";
 import { MessageList } from "~/components/chat/MessageList";
 import { ChatInput, type ChatInputHandle } from "~/components/chat/ChatInput";
 import { LiveConversation } from "~/components/chat/LiveConversation";
-import { getLiveProvider } from "~/services/live-session";
+import { getLiveProviders } from "~/services/live-session";
 import { openAIChatWithToolsStream } from "~/services/openai-chat";
 import { isExternalChatModel, getReasoningEfforts } from "~/types/settings";
 import { EditConfirmationDialog } from "~/components/chat/EditConfirmationDialog";
@@ -260,6 +261,7 @@ interface ChatPanelProps {
   onOpenFile?: (fileId: string, fileName: string, mimeType: string) => void;
   /** Navigate the main viewer back to the Dashboard (shown as an entry point on the empty chat state). */
   onGoToDashboard?: () => void;
+  onRevealChat?: () => void;
 }
 
 export function ChatPanel({
@@ -276,6 +278,7 @@ export function ChatPanel({
   onSkillWorkflowLog,
   onOpenFile,
   onGoToDashboard,
+  onRevealChat,
 }: ChatPanelProps) {
   const { t, language: uiLanguage } = useI18n();
   const [editProposal, setEditProposal] = useState<{
@@ -318,6 +321,8 @@ export function ChatPanel({
   // Org project mount: chat runs on the tenant's Vertex AI via /api/chat and
   // history lives in the project storage. Ref mirror for long-lived callbacks.
   const enterpriseSelection = useEnterpriseSelection();
+  const rootFolderRef = useRef(rootFolderId);
+  rootFolderRef.current = rootFolderId;
   const enterpriseSelectionRef = useRef(enterpriseSelection);
   enterpriseSelectionRef.current = enterpriseSelection;
 
@@ -403,8 +408,14 @@ export function ChatPanel({
   const [pendingEncryptedContent, setPendingEncryptedContent] = useState<string | null>(null);
   const [showCryptoPrompt, setShowCryptoPrompt] = useState(false);
   const [isCompacting, setIsCompacting] = useState(false);
-  const [liveOpen, setLiveOpen] = useState(false);
-  const liveProvider = getLiveProvider(settings, enterpriseSelection);
+  const liveProviders = getLiveProviders(settings, enterpriseSelection, hasApiKey || hasEncryptedApiKey);
+  const [live, setLive] = useState<{ root: string; started: boolean; onSave: (messages: Message[]) => void }>();
+  const liveOpen = !!live;
+  const hasLiveProvider = liveProviders.length > 0;
+  const [loadingChat, setLoadingChat] = useState(false);
+  useEffect(() => {
+    if (live && (!hasLiveProvider || live.root !== rootFolderId)) setLive(undefined);
+  }, [live, hasLiveProvider, rootFolderId]);
 
   // Project mount: the model list comes from the Vertex catalogue, narrowed
   // by the project's allowedModels; the user's apiPlan does not apply there.
@@ -434,6 +445,10 @@ export function ChatPanel({
     } catch { /* ignore */ }
     return null;
   });
+  const [externalSearch, setExternalSearch] = useState<SearchProvider>();
+  const searchProviders = (["tavily", "brave"] as const).filter(provider =>
+    !enterpriseSelection && settings.searchProviders?.[provider]?.encryptedApiKey);
+  const searchProvider = externalSearch && searchProviders.includes(externalSearch) ? externalSearch : undefined;
   const [webSearchEnabled, setWebSearchEnabled] = useState(() => {
     try {
       return localStorage.getItem("gemihub:webSearchEnabled") === "true"
@@ -561,6 +576,7 @@ export function ChatPanel({
       );
       setMessages([]);
 
+      setLoadingChat(true);
       try {
         // Project mount: chats live in project storage; load through the
         // tenant history route (returns parsed ChatHistory or an encrypted
@@ -631,7 +647,7 @@ export function ChatPanel({
         }
       } catch {
         // ignore
-      }
+      } finally { setLoadingChat(false); }
     },
     [histories, parseChatContent, isStreaming, detachActiveStream, changeChatView]
   );
@@ -763,6 +779,7 @@ export function ChatPanel({
     activeSessionIdRef.current += 1;
     const mySessionId = activeSessionIdRef.current;
     const viewGeneration = chatViewGeneration.current;
+    const projectId = enterpriseSelectionRef.current?.projectId;
     const myChatId = activeChatId || `chat-${Date.now()}`;
     const myCreatedAt = activeChatCreatedAt ?? Date.now();
     const isActive = () => mySessionId === activeSessionIdRef.current;
@@ -829,11 +846,11 @@ export function ChatPanel({
       const prev = saveQueuesRef.current.get(myChatId) ?? Promise.resolve();
       const persist = prev
         .catch(() => undefined)
-        .then(() =>
-          saveChatToDisk(msgs, myChatId, myCreatedAt, {
-            viewGeneration,
-          }),
-        )
+        .then(() => {
+          // A queued transcript can outlive a Drive or project switch.
+          if (rootFolderRef.current !== rootFolderId || projectId !== enterpriseSelectionRef.current?.projectId) return;
+          return saveChatToDisk(msgs, myChatId, myCreatedAt, { viewGeneration });
+        })
         .catch((err) => {
           // saveChatToDisk already swallows network errors internally;
           // anything surfacing here is unexpected. Log so we don't lose it
@@ -867,7 +884,7 @@ export function ChatPanel({
     };
 
     return { mySessionId, myChatId, myCreatedAt, isActive, saveResult, cleanup };
-  }, [activeChatId, activeChatCreatedAt, saveChatToDisk]);
+  }, [activeChatId, activeChatCreatedAt, saveChatToDisk, rootFolderId]);
 
   const lastFileIdInMessages = useMemo(
     () => lastRetainedFileId(messages, settings.chatHistoryLimit),
@@ -927,6 +944,7 @@ export function ChatPanel({
   const handleModelChange = useCallback(
     (model: ModelType) => {
       setSelectedModel(model);
+      if (isImageGenerationModel(model)) setExternalSearch(undefined);
       setReasoningEffort((effort) => getReasoningEfforts(model).includes(effort) ? effort : "default");
       if (webSearchEnabled && !supportsWebSearch(model)) {
         setWebSearchEnabled(false);
@@ -940,6 +958,7 @@ export function ChatPanel({
   // ---- Send message ----
   const handleSend = useCallback(
     async (content: string, attachments?: Attachment[], overrides?: ChatOverrides) => {
+      if (liveOpen) return;
       if (!availableModels.some((model) => model.name === (overrides?.model || selectedModel))) {
         setMessages((prev) => [
           ...prev,
@@ -992,7 +1011,8 @@ export function ChatPanel({
       }
       const hasSearchOverride = overrides?.searchSetting !== undefined;
       const overrideSearchSetting = overrides?.searchSetting;
-      const isWebSearch = supportsWebSearch(effectiveModel) && (
+      const external = !hasSearchOverride && !isImageGenerationModel(effectiveModel) && !projectSelection ? searchProvider : undefined;
+      const isWebSearch = !external && supportsWebSearch(effectiveModel) && (
         hasSearchOverride ? overrideSearchSetting === "__websearch__" : webSearchEnabled
       );
       const effectiveRagSetting = hasSearchOverride
@@ -1097,7 +1117,7 @@ export function ChatPanel({
           ragSources,
           ragStoreIds,
         });
-        webSearchSources = chunk?.webSearchSources ?? webSearchSources;
+        if (chunk?.webSearchSources?.length) webSearchSources = chunk.webSearchSources;
         const assistantMessage: Message = {
           role: "assistant",
           content: accumulatedContent,
@@ -1221,7 +1241,7 @@ export function ChatPanel({
               "",
               "**IMPORTANT: Write all natural-language output in English.** This applies to every turn's output — plans, confirmations, questions, verification results, error/status messages, and skill-managed files (`web/__gemihub/spec.md`, `web/__gemihub/history.md`). Preserve technical tokens such as code, file paths, URL paths, identifiers, sheet names, and column names as-is; translate only the prose. Even if the user writes in another language or the surrounding context (sheet contents, prior files) is in another language, continue responding in English.",
             ].join("\n");
-        const fullSystemPrompt = [settings.systemPrompt, `Current local date and time: ${new Date().toString()}`, planInstruction, skillPrompt, okfPrompt, TIMELINE_AI_INSTRUCTION, langInstruction]
+        const fullSystemPrompt = [settings.systemPrompt, `Current local date and time: ${new Date().toString()}`, planInstruction, skillPrompt, okfPrompt, TIMELINE_AI_INSTRUCTION, external ? EXTERNAL_SEARCH_INSTRUCTIONS : "", langInstruction]
           .filter(Boolean)
           .join("\n\n") || undefined;
         const skillWorkflows = getActiveSkillWorkflows(extraSkillIds);
@@ -1236,6 +1256,15 @@ export function ChatPanel({
         });
 
         const chatCallbacks = {
+          onWebSearch: external ? async (query: unknown) => {
+            const response = await searchWeb(external, query, abortController.signal);
+            webSearchUsed = true;
+            if (isActive()) setStreamingWebSearchUsed(true);
+            for (const { title, url } of response.results) {
+              if (!webSearchSources.some(source => source.url === url)) webSearchSources.push({ title, url });
+            }
+            return response;
+          } : undefined,
           onDriveEvent: (event: import("~/engine/local-executor").DriveEvent) => {
             if (
               webpageBuilderActive &&
@@ -1425,6 +1454,7 @@ export function ChatPanel({
       selectedModel,
       selectedRagSetting,
       webSearchEnabled,
+      searchProvider,
       driveToolMode,
       enabledMcpServerIds,
       availableMcpServers,
@@ -1443,6 +1473,7 @@ export function ChatPanel({
       onSkillWorkflowEnd,
       onSkillWorkflowLog,
       confirmDriveEdit,
+      liveOpen,
       t,
       uiLanguage,
     ]
@@ -1534,7 +1565,7 @@ export function ChatPanel({
 
   // ---- Compact conversation ----
   const handleCompact = useCallback(async () => {
-    if (messages.length < 2 || isStreaming || isCompacting) return;
+    if (liveOpen || messages.length < 2 || isStreaming || isCompacting) return;
     setIsCompacting(true);
 
     try {
@@ -1663,7 +1694,7 @@ export function ChatPanel({
     } finally {
       setIsCompacting(false);
     }
-  }, [messages, isStreaming, isCompacting, saveChat, selectedModel, settings.apiPlan, settings.usePersonalVertex, changeChatView, t]);
+  }, [liveOpen, messages, isStreaming, isCompacting, saveChat, selectedModel, settings.apiPlan, settings.usePersonalVertex, changeChatView, t]);
 
   // Draft (not send) a question about kiokuflow itself, enabling the installed
   // kiokuflow OKF help bundle if one is present, for the empty-chat "Ask about
@@ -1702,25 +1733,19 @@ export function ChatPanel({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      {liveOpen && liveProvider && <LiveConversation key={`${liveProvider}:${rootFolderId}`} provider={liveProvider} systemPrompt={settings.systemPrompt}
-        allowWriting={["all", "noSearch"].includes(driveToolMode)} messages={settings.chatHistoryLimit == null ? messages : messages.slice(Math.max(0, messages.length - settings.chatHistoryLimit))}
-        fileContext={{ rootFolderId, files: editorCtx.fileList, secretFolder: settings.secretManagerFolder,
-          currentFile: activeFile === null ? null : activeFile ? { ...activeFile, content: editorCtx.activeFileId === activeFile.id ? editorCtx.activeFileContent : null }
-            : editorCtx.activeFileId ? { id: editorCtx.activeFileId, name: editorCtx.activeFileName || editorCtx.activeFileId, content: editorCtx.activeFileContent } : null }}
-        ragSettings={ragFeatureEnabled ? settings.ragSettings : undefined} selectedRagSetting={selectedRagSetting}
-        onClose={(transcript) => {
-        setLiveOpen(false);
-        if (transcript.length) {
-          const next = [...messages, ...transcript];
-          setMessages(next);
-          void saveChat(next);
-        }
-      }} />}
       {/* Chat history selector */}
       <div className="border-b border-gray-200 dark:border-gray-800 px-2 py-1">
         <div className="flex items-center gap-1">
-          {liveProvider && <button type="button" onClick={() => setLiveOpen(true)} disabled={isStreaming || isCompacting} title={`Live · ${liveProvider === "gemini" ? "Gemini" : "OpenAI"}`} className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50 md:min-h-0 md:px-2 md:py-1 dark:text-blue-300 dark:hover:bg-gray-800"><AudioLines size={ICON.MD} />Live</button>}
+          {hasLiveProvider && <button type="button" onClick={() => {
+            if (live) { onRevealChat?.(); return; }
+            setChatListOpen(false);
+            const { saveResult } = createStreamSession();
+            setLive({ root: rootFolderId, started: false, onSave: value => {
+              if (rootFolderRef.current === rootFolderId && !enterpriseSelectionRef.current) void saveResult(value);
+            } });
+          }} disabled={loadingChat || isStreaming || isCompacting} title="Live" className="inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded px-3 py-2 text-sm font-medium text-blue-600 hover:bg-blue-50 disabled:opacity-50 md:min-h-0 md:px-2 md:py-1 dark:text-blue-300 dark:hover:bg-gray-800"><AudioLines size={ICON.MD} />Live</button>}
           <button
+            disabled={liveOpen}
             onClick={() => setChatListOpen(!chatListOpen)}
             className="flex min-w-0 flex-1 items-center gap-1 rounded px-2 py-1 text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 text-left"
           >
@@ -1741,6 +1766,7 @@ export function ChatPanel({
             {saveMarkdownState === "saved" && <Check size={ICON.MD} className="text-green-500" />}
           </button>
           <button
+            disabled={liveOpen}
             onClick={handleNewChat}
             className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300"
             title={t("chat.newChat")}
@@ -1788,6 +1814,7 @@ export function ChatPanel({
 
       {/* Messages */}
       <MessageList
+        live={live?.started}
         messages={messages}
         streamingContent={streamingContent}
         streamingThinking={streamingThinking}
@@ -1823,7 +1850,19 @@ export function ChatPanel({
         fileSkill={fileSkillSuggestion}
       />
 
-      {/* Input */}
+      {live && live.root === rootFolderId && hasLiveProvider && <LiveConversation
+        providers={liveProviders} systemPrompt={settings.systemPrompt} messages={messages} historyLimit={settings.chatHistoryLimit}
+        searchProviders={settings.searchProviders} initialFileAccess={driveToolMode === "all" || driveToolMode === "readOnly"}
+        allowWriting={driveToolMode === "all" || driveToolMode === "noSearch"}
+        fileContext={{ rootFolderId, files: editorCtx.fileList, secretFolder: settings.secretManagerFolder,
+          currentFile: activeFile === null ? null : activeFile ? { ...activeFile, content: editorCtx.activeFileId === activeFile.id ? editorCtx.activeFileContent : null }
+            : editorCtx.activeFileId ? { id: editorCtx.activeFileId, name: editorCtx.activeFileName || editorCtx.activeFileId, content: editorCtx.activeFileContent } : null }}
+        ragSettings={ragFeatureEnabled ? settings.ragSettings : undefined} selectedRagSetting={selectedRagSetting}
+        onStart={() => setLive({ ...live, started: true })} onReveal={onRevealChat} onTranscript={setMessages} onSave={live.onSave}
+        onClose={() => setLive(undefined)}
+      />}
+      {/* Keep the text draft mounted while Live owns the composer. */}
+      <div className={live?.started ? "hidden" : "contents"}>
       <ChatInput
         ref={chatInputRef}
         onSend={handleSend}
@@ -1831,7 +1870,7 @@ export function ChatPanel({
         // A Gemini API key is only needed on the Drive mount with the free
         // plan: an org project runs on the tenant's Vertex AI and the paid
         // plan goes through the server-side Interactions proxy.
-        disabled={!availableModels.some((model) => model.name === selectedModel) || (!enterpriseSelection && settings.apiPlan !== "paid" && !hasApiKey && !getCachedApiKey() && !isExternalChatModel(selectedModel))}
+        disabled={liveOpen || !availableModels.some((model) => model.name === selectedModel) || (!enterpriseSelection && settings.apiPlan !== "paid" && !hasApiKey && !getCachedApiKey() && !isExternalChatModel(selectedModel))}
         models={availableModels}
         selectedModel={selectedModel}
         onModelChange={handleModelChange}
@@ -1839,7 +1878,12 @@ export function ChatPanel({
         selectedRagSetting={selectedRagSetting}
         onRagSettingChange={handleRagSettingChange}
         webSearchEnabled={webSearchEnabled}
-        onWebSearchChange={handleWebSearchChange}
+        searchProviders={searchProviders}
+        searchProvider={searchProvider}
+        onWebSearchChange={(enabled, provider) => {
+          setExternalSearch(provider);
+          if (enabled !== webSearchEnabled) handleWebSearchChange(enabled);
+        }}
         onStop={handleStop}
         isStreaming={isStreaming}
         driveToolMode={driveToolMode}
@@ -1873,6 +1917,7 @@ export function ChatPanel({
         onToggleOkfBundle={toggleOkfBundle}
         onRefreshOkfBundles={refreshOkfBundles}
       />
+      </div>
 
       {showCryptoPrompt && settings.encryption.encryptedPrivateKey && (
         <CryptoPasswordPrompt

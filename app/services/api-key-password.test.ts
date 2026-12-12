@@ -13,6 +13,7 @@ async function allProviders(): Promise<UserSettings> {
   const initial = await configureCommonPassword(DEFAULT_USER_SETTINGS, password);
   const gemini = await savedKey("synthetic-gemini");
   return { ...initial.settings, encryptedApiKey: gemini.encryptedApiKey, apiKeySalt: gemini.salt,
+    searchProviders: { tavily: await savedKey("synthetic-tavily"), brave: await savedKey("synthetic-brave") },
     openai: await savedKey("synthetic-openai"), jev: { ...await savedKey("synthetic-jev"), useOpenRouter: true },
     compatibleProviders: { openrouter: { ...await savedKey("synthetic-router"), enabledModels: ["vendor/model"], availableModels: [{ id: "vendor/model", name: "Model" }] }, opencodego: { ...await savedKey("synthetic-go"), enabledModels: ["go/model"], availableModels: [] } },
   };
@@ -22,6 +23,7 @@ test("one common password unlocks every provider and preserves surrounding white
   const settings = await allProviders();
   const unlocked = await unlockSettingsKeys(settings, password);
   assert.equal(unlocked.keys.geminiApiKey, "synthetic-gemini"); assert.equal(unlocked.keys.openaiApiKey, "synthetic-openai"); assert.equal(unlocked.keys.jevApiKey, "synthetic-jev");
+  assert.deepEqual(unlocked.keys.searchApiKeys, { tavily: "synthetic-tavily", brave: "synthetic-brave" });
   assert.deepEqual(unlocked.keys.compatibleApiKeys, { openrouter: "synthetic-router", opencodego: "synthetic-go" });
   await assert.rejects(unlockSettingsKeys(settings, password.trim()), /Cannot unlock/);
 });
@@ -34,7 +36,7 @@ test("common rotation re-encrypts all API keys while retaining the RSA identity,
   assert.equal(result.settings.encryption.publicKey, settings.encryption.publicKey);
   assert.equal(result.settings.jev?.useOpenRouter, true);
   assert.deepEqual(result.settings.compatibleProviders?.openrouter?.enabledModels, ["vendor/model"]);
-  for (const cipher of [result.settings.openai, result.settings.jev, result.settings.compatibleProviders?.openrouter, result.settings.compatibleProviders?.opencodego]) {
+  for (const cipher of [result.settings.searchProviders?.tavily, result.settings.searchProviders?.brave, result.settings.openai, result.settings.jev, result.settings.compatibleProviders?.openrouter, result.settings.compatibleProviders?.opencodego]) {
     assert.ok(cipher); await assert.rejects(decryptStoredApiKey(cipher, password, result.settings.encryption));
   }
   assert.equal(await decryptPrivateKey(settings.openai!.encryptedApiKey!, settings.openai!.salt!, password), "synthetic-openai");

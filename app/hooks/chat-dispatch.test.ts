@@ -58,3 +58,38 @@ test("Gemini 4 Neon is selectable on paid Gemini API and eligible Vertex project
   const project = { projectId: "project", orgId: "org", allowedModels: [GEMINI_4_NEON] };
   assert.deepEqual(availableChatModels(project, "free").map(({ name }) => name), [GEMINI_4_NEON]);
 });
+
+for (const path of ["openai", "interactions", "personalVertex", "project"] as const) test(`${path} delegates external search only on My Drive and returns the result to the model`, async t => {
+  const { startChatStream } = await import("./chat-dispatch");
+  const { searchWeb } = await import("~/services/external-search");
+  let turns = 0, searches = 0;
+  const requests: string[] = [];
+  const call = { id: "search", name: "web_search", args: { query: "weather", provider: "brave" } };
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    if (url === "/api/web-search") {
+      searches++;
+      assert.deepEqual(body, { provider: "tavily", query: "weather" });
+      return Response.json({ results: [{ title: "forecast", url: "https://example.org", snippet: "cloudy" }] });
+    }
+    requests.push(String(init.body));
+    const first = ++turns === 1;
+    const event = path === "openai"
+      ? { type: "response.completed", response: { output: first ? [{ type: "function_call", call_id: call.id, name: call.name, arguments: JSON.stringify(call.args) }] : [] } }
+      : first && path !== "project" ? { type: "requires_action", pendingToolCalls: [call], interactionId: "turn" } : { type: "done" };
+    return new Response(`data: ${JSON.stringify(event)}\n\n`);
+  });
+  const stream = startChatStream({
+    settings: { ...configured, apiPlan: "paid", usePersonalVertex: path === "personalVertex" },
+    projectSelection: path === "project" ? { projectId: "org", orgId: "test", allowedModels: [] } : null,
+    apiKey: null, model: path === "openai" ? "gpt-6.1-sol" : "gemini-3.8-flash",
+    canUseProxy: true, messages: [{ role: "user", content: "search", timestamp: 1 }],
+    driveToolMode: "none", mcpServerIds: [],
+  }, { onWebSearch: query => searchWeb("tavily", query) });
+  for await (const chunk of stream) assert.notEqual(chunk.type, "error", chunk.error);
+  const tools: { name?: string; type?: string }[] = JSON.parse(requests[0]).tools ?? JSON.parse(requests[0]).extraToolDefinitions;
+  assert.equal(tools.some(tool => tool.name === "web_search"), path !== "project");
+  assert.equal(tools.some(tool => tool.type === "web_search"), false);
+  assert.equal(searches, path === "project" ? 0 : 1);
+  if (path !== "project") assert.match(requests[1], /cloudy/);
+});

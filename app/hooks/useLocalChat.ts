@@ -1,3 +1,4 @@
+import { EXTERNAL_SEARCH_TOOL } from "~/services/external-search";
 import { fetchWithMcpApproval } from "~/hooks/mcp-approval-client";
 import { isReadOnlyDriveTool } from "~/services/drive-tool-definitions";
 /**
@@ -66,6 +67,7 @@ export interface LocalChatOptions {
 
 export interface LocalChatCallbacks extends SkillWorkflowCallbacks {
   onDriveEvent?: (event: DriveEvent) => void;
+  onWebSearch?: (query: unknown) => Promise<unknown>;
   onProposeDriveEdit?: (proposal: DriveEditProposal) => Promise<boolean>;
   onMcpApp?: (app: McpAppInfo) => void;
   onSkillWorkflowLog?: (log: ExecutionLog) => void;
@@ -128,6 +130,7 @@ export async function* executeLocalChat(
 
   // Build tools array
   const tools: ToolDefinition[] = [];
+  if (callbacks?.onWebSearch) tools.push(EXTERNAL_SEARCH_TOOL);
 
   // Drive tools
   if (driveToolMode !== "none") {
@@ -235,6 +238,7 @@ export async function* executeLocalChat(
     args: Record<string, unknown>,
   ): Promise<unknown> => {
     if (abortSignal?.aborted) throw new Error("Aborted");
+    if (name === EXTERNAL_SEARCH_TOOL.name && callbacks?.onWebSearch) return callbacks.onWebSearch(args.query);
 
     if (requirePlanApproval && (name === "create_drive_file" || name === "update_drive_file")) {
       return { error: "BLOCKED: You must present a plan to the user FIRST and wait for their confirmation before writing any file. List ALL files you will create with full web/ paths, then STOP. Do NOT call any file-writing tools in this turn." };

@@ -9,6 +9,7 @@ const schema = z.object({
   webSearch: z.boolean().optional(),
   thinkingLevel: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
   instructions: z.string().max(100_000), language: z.enum(["ja", "en"]),
+  externalSearch: z.boolean().optional(),
   writeAccess: z.boolean().optional(),
   fileAccess: z.boolean().optional(), ragEnabled: z.boolean().optional(),
 });

@@ -37,5 +37,5 @@ export async function updateSettingsEncryption(settings: UserSettings, fields: {
     const encrypted = await encryptApiKeyWithPublicKey(geminiApiKey, updated.encryption.publicKey);
     updated = { ...updated, encryptedApiKey: encrypted.encryptedApiKey, apiKeySalt: encrypted.salt };
   }
-  return { encryptedApiKey: updated.encryptedApiKey, apiKeySalt: updated.apiKeySalt, encryption: { ...updated.encryption }, openai: updated.openai, jev: updated.jev, compatibleProviders: updated.compatibleProviders, effectiveApiKey };
+  return { encryptedApiKey: updated.encryptedApiKey, apiKeySalt: updated.apiKeySalt, encryption: { ...updated.encryption }, openai: updated.openai, jev: updated.jev, searchProviders: updated.searchProviders, compatibleProviders: updated.compatibleProviders, effectiveApiKey };
 }

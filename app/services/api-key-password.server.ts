@@ -3,7 +3,7 @@ import type { SessionTokens } from "./session.server";
 import { decryptStoredApiKey, encryptApiKeyWithPublicKey } from "./api-key-crypto";
 import { decryptPrivateKey, encryptPrivateKey, generateKeyPair } from "./crypto-core";
 
-type UnlockedKeys = Pick<SessionTokens, "geminiApiKey" | "openaiApiKey" | "jevApiKey" | "compatibleApiKeys">;
+type UnlockedKeys = Pick<SessionTokens, "geminiApiKey" | "openaiApiKey" | "jevApiKey" | "searchApiKeys" | "compatibleApiKeys">;
 
 /** All decryption succeeds before any settings/session mutation is returned. */
 export async function unlockSettingsKeys(settings: UserSettings, password: string) {
@@ -24,7 +24,13 @@ export async function unlockSettingsKeys(settings: UserSettings, password: strin
     openaiApiKey: await decrypt(settings.openai?.encryptedApiKey, settings.openai?.salt, "OpenAI"),
     jevApiKey: await decrypt(settings.jev?.encryptedApiKey, settings.jev?.salt, "Jev"),
     compatibleApiKeys: {},
+    searchApiKeys: {},
   };
+  for (const provider of ["tavily", "brave"] as const) {
+    const config = settings.searchProviders?.[provider];
+    const key = await decrypt(config?.encryptedApiKey, config?.salt, provider);
+    if (key) keys.searchApiKeys![provider] = key;
+  }
   for (const provider of ["openrouter", "opencodego"] as const) {
     const config = settings.compatibleProviders?.[provider];
     const key = await decrypt(config?.encryptedApiKey, config?.salt, provider === "openrouter" ? "OpenRouter" : "OpenCode Go");
@@ -52,6 +58,10 @@ export async function configureCommonPassword(settings: UserSettings, currentPas
     if (keys.geminiApiKey) { const encrypted = await protect(keys.geminiApiKey); updated.encryptedApiKey = encrypted.encryptedApiKey; updated.apiKeySalt = encrypted.salt; }
     if (keys.openaiApiKey) updated.openai = { ...settings.openai, ...await protect(keys.openaiApiKey) };
     if (keys.jevApiKey) updated.jev = { ...settings.jev!, ...await protect(keys.jevApiKey) };
+    for (const provider of ["tavily", "brave"] as const) {
+      const key = keys.searchApiKeys?.[provider];
+      if (key) updated.searchProviders = { ...updated.searchProviders, [provider]: await protect(key) };
+    }
     updated.compatibleProviders = { ...settings.compatibleProviders };
     for (const provider of ["openrouter", "opencodego"] as const) {
       const key = keys.compatibleApiKeys?.[provider];

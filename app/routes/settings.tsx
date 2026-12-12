@@ -437,6 +437,7 @@ export async function action({ request }: Route.ActionArgs) {
           updatedSettings.apiKeySalt = encrypted.apiKeySalt;
           updatedSettings.openai = encrypted.openai;
           updatedSettings.jev = encrypted.jev;
+          updatedSettings.searchProviders = encrypted.searchProviders;
           updatedSettings.compatibleProviders = encrypted.compatibleProviders;
           updatedSettings.encryption = {
             ...encrypted.encryption, encryptChatHistory, encryptWorkflowHistory,

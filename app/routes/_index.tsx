@@ -1366,6 +1366,11 @@ function IDEContent({
       <div className={`h-full flex flex-col ${rightPanel === "chat" && !activePluginSidebarView ? "" : "hidden"}`}>
         <ChatPanel
           composerRef={composerRef}
+          onRevealChat={() => {
+            setRightPanel("chat");
+            if (isMobile) setMobileView("chat");
+            sidebarRef.current?.expand();
+          }}
           activeFile={activeFileId ? { id: activeFileId, name: activeFileName || activeFileId } : null}
           settings={settings}
           rootFolderId={rootFolderId}

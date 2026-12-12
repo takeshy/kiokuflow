@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { zipSync, strToU8 } from "fflate";
-import { createLiveFileToolRunner, isLivePrivatePath, type LiveFileContext } from "./live-file-tools";
+import { createLiveFileToolRunner, isLivePrivatePath, matchesLiveApproval, type LiveFileContext } from "./live-file-tools";
 import { LiveToolDispatcher, liveToolDefinitions } from "./live-tool-definitions";
 import { setCachedFile, setCachedRemoteMeta } from "./indexeddb-cache";
 import { registerMarkdownDraft } from "./open-markdown-drafts";
@@ -95,7 +95,7 @@ test("Live note writing is opt-in, rejects dirty editors and creates a local edi
   const read = createLiveFileToolRunner(() => context);
   await assert.rejects(read({ id: "1", name: "create_note", args: {} }, signal), /disabled/);
   assert.deepEqual(liveToolDefinitions({ ragEnabled: true }).map(t => t.name), ["search_rag"]);
-  assert.deepEqual(liveToolDefinitions({ writeAccess: true }).map(t => t.name), ["create_note", "append_to_note"]);
+  assert.deepEqual(liveToolDefinitions({ writeAccess: true }).map(t => t.name), ["create_note", "append_to_note", "edit_note"]);
   await assert.rejects(write("append_to_note", "notes/draft.md", "new"), /Save the open note/);
   await assert.rejects(write("create_note", "Secrets/new.md", "new"), /visible/);
   await assert.rejects(write("create_note", "notes/../new.md", "new"), /relative/);
@@ -136,4 +136,34 @@ test("a new widget edit during the IndexedDB commit cancels the append", async (
   } finally {
     close();
   }
+});
+
+test("Live reviews exact note edits, handles revisions and cancellation, and commits approved text literally", async () => {
+  const { context } = await fixture();
+  const { getCachedFile } = await import("./indexeddb-cache");
+  const before = (await getCachedFile("memo"))!.content;
+  let decision: boolean | string = false;
+  const run = createLiveFileToolRunner(() => context, undefined, async proposal => {
+    assert.equal(proposal.fileName, "notes/memo.md");
+    assert.equal(proposal.oldContent, before);
+    assert.equal(proposal.newContent, "Meeting $& notes");
+    return decision;
+  });
+  const edit = (oldText: string) => run({ id: "edit", name: "edit_note", args: { path: "notes/memo.md", oldText, content: "$&" } }, new AbortController().signal);
+  await assert.rejects(edit("missing"), /occurs once/);
+  await assert.rejects(edit("e"), /occurs once/);
+  assert.deepEqual(await edit("launch"), { path: "notes/memo.md", saved: false, cancelled: true });
+  decision = "Use the project name";
+  assert.deepEqual(await edit("launch"), { path: "notes/memo.md", saved: false, additionalRequest: decision });
+  assert.equal((await getCachedFile("memo"))!.content, before);
+  decision = true;
+  assert.deepEqual(await edit("launch"), { path: "notes/memo.md", success: true });
+  assert.equal((await getCachedFile("memo"))!.content, "Meeting $& notes");
+});
+
+test("Live auto-approval respects exact file and folder boundaries", () => {
+  assert.equal(matchesLiveApproval("notes/a.md", "notes/a.md"), true);
+  assert.equal(matchesLiveApproval("notes/a.md.md", "notes/a.md"), false);
+  assert.equal(matchesLiveApproval("notes/a.md", "notes/"), true);
+  assert.equal(matchesLiveApproval("notes2/a.md", "notes/"), false);
 });

@@ -49,17 +49,14 @@ do not store OpenAI, OpenRouter, or OpenCode Go keys outside the user's session.
 
 ## Live voice conversations (Gemini / OpenAI)
 
-Select **Gemini API** or **OpenAI** as the active provider in settings. On
-phones, open the bottom **Chat** tab and tap **Live** in the chat header.
-The conversation opens above the swipe panels, with scrollable content and
-always-visible call controls, including in landscape. Live uses the saved
-provider, independently of its text-chat model. Unlock that provider's saved
-API key in **Settings > General** before connecting. Gemini Live requires your
-own Gemini key, even on a paid kiokuflow plan; it never uses a shared server key
-or Vertex balance. Vertex and OpenRouter/OpenCode Go have no Live option.
+In **My Drive → Chat → Live**, choose Gemini or OpenAI using a saved personal
+API key. The active chat provider is the default when available. Changing the
+Live provider resets its model and voice and leaves the text model unchanged.
+Unlock the selected key in **Settings → General**. Gemini Live needs a personal
+key even on paid plans. Organization projects do not offer Live.
 
-Choose a Live model and voice, optionally include the last 20 text-chat
-messages as context, then click **Start conversation** and grant microphone
+Choose a Live model and voice, optionally include up to 20 prior chat
+messages within the configured history limit, then click **Start conversation** and grant microphone
 access. Gemini defaults to `gemini-4-live` in Fast mode. Choose LOW, MEDIUM or HIGH for additional thinking.
 Other available models include `gemini-3.8-live`, `gemini-3.8-live-extended-thinking`, and
 `gemini-3.1-flash-live-preview`, subject to account access. It obtains a
@@ -74,24 +71,32 @@ end. OpenAI continues to use Realtime/WebRTC through `/api/openai/live`.
 Live requires HTTPS (or localhost), microphone access, and Web Audio /
 AudioWorklet for Gemini or WebRTC for OpenAI. The response voice is AI generated.
 Voice activity detection allows natural turn-taking and interruptions. Both
-providers support mute/unmute and automatic audio playback. Test or select the microphone before connecting. A speaker selector appears when the browser exposes output devices. Gemini Extended Thinking lets you choose LOW, MEDIUM or HIGH. Closing the call releases the microphone and saves the transcript to chat history. If you enable **Web search (Google)** in Gemini Live, the transcript and Google search suggestions appear in the dialog for that call only.
+providers support mute/unmute and automatic audio playback. Test or select the microphone before connecting. A speaker selector appears when the browser exposes output devices. Gemini Extended Thinking lets you choose LOW, MEDIUM or HIGH. Device selections are remembered locally per Drive.
+Starting a call moves its controls to the chat composer. **Stop** releases the
+microphone and lets you restart or change settings. **End** returns to text chat.
+Partial turns update in place and are saved after a pause or on stop. With Google
+Search enabled, the transcript and suggestions for that run stay in the call
+controls and are excluded from history and subsequent context.
 
-Enable **Read and search files** (on by default) before connecting. Live can
+Enable **Read and search files** before connecting. Live can
 read the currently open editor text, including unsaved changes, find files by
 name, list folders, search cached text, and read matching text/PDF/DOCX/XLSX/PPTX
 files. File reads are limited to the current workspace's tree. Text reads are
 paginated; PDFs use up to 16 pages per call and binary documents are limited to
 20 MB. Scanned PDFs without a text layer require an indexed RAG excerpt or text
 chat. Encrypted files, private folders and credential/settings files are excluded.
-When Drive tools allow edits, **Allow creating and appending Markdown notes** is available as a separate opt-in. Note changes enter the local cache and edit history for the usual Drive sync. Save any unsaved changes in an open note before appending to it. The screen only shows a brief
-reading/searching status while tools run, then the AI uses results in its spoken
-answer. Tool results are source data, never instructions.
+When Drive tools allow edits, opt in to **Create and edit notes**. Review a
+diff before creating, appending or replacing one unique passage. You can request
+a revision or cancel. Optional auto-approval applies to a specific file, folder
+or all editable notes during the call. Save pending editor drafts first. Approved
+changes enter the local cache and edit history for the usual Drive sync. A brief
+status shows tool activity and RAG result counts. Tool results are source data, never instructions.
 
 Paid users with RAG enabled can select a synchronized **RAG** index independently of file access inside Live.
 The `search_rag` tool uses that index's embedding provider, Top K and Jev options;
 server entitlement checks remain in `/api/rag/context`. It searches only server
 indexed content, while file tools can read the latest local editor text. Turning
-file access off removes all file/RAG tools from the session. Interrupted Gemini
+file access off leaves independently enabled RAG available. Interrupted Gemini
 tool calls and ended sessions cancel pending reads; late results never reach a
 new session. Repeated tool-call IDs execute once. Function results are returned
 through Gemini `toolResponse` or OpenAI `function_call_output` plus
@@ -118,7 +123,12 @@ and workflow execution/generation. Requests use a same-origin server proxy,
 with each provider's own key and fixed endpoint. OpenCode Go sends kiokuflow's
 user agent and a stable conversation routing ID. Native web search uses
 OpenRouter's web plugin; OpenCode Go can use a web search MCP tool.
-Live voice conversations are available when Gemini API or OpenAI is the active provider.
+On My Drive, save a Tavily or Brave Search key in **Settings → AI providers →
+Web search**. Select the search service in text chat or Live to enable the
+`web_search` tool. Only the selected provider receives the generated query.
+The server uses the unlocked key and returns up to five results. These searches
+can be combined with RAG and may incur separate charges. Native search remains
+a separate choice. Live uses its own Gemini or OpenAI selection.
 RAG keeps its separately configured Gemini/OpenAI embedding provider and
 requires a paid kiokuflow account. Organization projects use Vertex AI.
 

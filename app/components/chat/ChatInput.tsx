@@ -19,8 +19,8 @@ import {
 import { ICON } from "~/utils/icon-sizes";
 import type { Attachment, CommandOverrides } from "~/types/chat";
 import type { SkillMetadata } from "~/types/skill";
-import type { ModelType, ModelInfo, RagSetting, DriveToolMode, SlashCommand, McpServerConfig, GeminiReasoningEffort } from "~/types/settings";
-import { getDriveToolModeConstraint, supportsWebSearch, isGemma4, isImageGenerationModel, getReasoningEfforts } from "~/types/settings";
+import type { SearchProvider, ModelType, ModelInfo, RagSetting, DriveToolMode, SlashCommand, McpServerConfig, GeminiReasoningEffort } from "~/types/settings";
+import { getDriveToolModeConstraint, isOpenAIModel, supportsWebSearch, isGemma4, isImageGenerationModel, getReasoningEfforts } from "~/types/settings";
 import type { ChatOverrides } from "~/components/ide/ChatPanel";
 import { useI18n } from "~/i18n/context";
 import type { TranslationStrings } from "~/i18n/translations";
@@ -55,7 +55,9 @@ interface ChatInputProps {
   selectedRagSetting?: string | null;
   onRagSettingChange?: (name: string | null) => void;
   webSearchEnabled?: boolean;
-  onWebSearchChange?: (enabled: boolean) => void;
+  searchProviders?: SearchProvider[];
+  searchProvider?: SearchProvider;
+  onWebSearchChange?: (enabled: boolean, provider?: SearchProvider) => void;
   onStop?: () => void;
   isStreaming?: boolean;
   driveToolMode?: DriveToolMode;
@@ -185,6 +187,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
   selectedRagSetting,
   onRagSettingChange,
   webSearchEnabled = false,
+  searchProviders = [],
+  searchProvider,
   onWebSearchChange,
   onStop,
   isStreaming,
@@ -275,7 +279,10 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
     },
   }), [resetHistoryNavigation]);
 
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  const showSearchPicker = searchProviders.length > 0 && !isImageGenerationModel(selectedModel);
+  const nativeSearch = isOpenAIModel(selectedModel) ? "OpenAI Web Search"
+    : selectedModel.startsWith("openrouter:") ? "OpenRouter Web" : "Google Search";
 
   // EditorContext for autocomplete data
   const editorCtx = useEditorContext();
@@ -723,7 +730,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           {/* Left buttons (vertical stack) */}
           <div className="flex flex-shrink-0 flex-col items-center gap-1 self-end">
             {/* Provider-native Web Search toggle */}
-            {onWebSearchChange && (
+            {onWebSearchChange && !showSearchPicker && (
               <button
                 type="button"
                 onClick={() => onWebSearchChange(!webSearchEnabled)}
@@ -944,8 +951,8 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
           />
         )}
 
-        {/* Model selector and mutually exclusive search controls. */}
-        <div className="mt-2 flex items-start gap-3">
+        {/* Model and search controls */}
+        <div className={showSearchPicker ? "mt-2 flex flex-wrap items-start gap-2" : "mt-2 flex items-start gap-3"}>
           {/* Model selector */}
           <div ref={modelDropdownRef} className="relative">
             <button
@@ -1000,6 +1007,23 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
               className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs text-gray-700 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-300"
             >
               {getReasoningEfforts(selectedModel).map((effort) => <option key={effort} value={effort}>{effort}</option>)}
+            </select>
+          )}
+
+          {showSearchPicker && onWebSearchChange && (
+            <select
+              aria-label={language === "ja" ? "ウェブ検索" : "Web search"}
+              value={searchProvider ?? (webSearchEnabled && supportsWebSearch(selectedModel) ? "native" : "")}
+              onChange={event => {
+                const value = event.target.value;
+                onWebSearchChange(value === "native", value === "tavily" || value === "brave" ? value : undefined);
+              }}
+              disabled={disabled || isStreaming}
+              className="max-w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-xs disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
+            >
+              <option value="">{language === "ja" ? "ウェブ検索なし" : "Web search off"}</option>
+              {supportsWebSearch(selectedModel) && <option value="native">{nativeSearch}</option>}
+              {searchProviders.map(provider => <option key={provider} value={provider}>{provider === "brave" ? "Brave Search" : "Tavily"}</option>)}
             </select>
           )}
 

@@ -3,7 +3,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { DEFAULT_USER_SETTINGS } from "~/types/settings";
-import { getLiveProvider } from "./live-session";
+import { getLiveProviders } from "./live-session";
 const worklet = readFileSync(new URL("../../public/audio/gemini-live-recorder.js", import.meta.url), "utf8");
 
 test("microphone worklet resamples 48 kHz and 44.1 kHz across render quanta into 16 kHz PCM16 frames", () => {
@@ -22,11 +22,15 @@ test("microphone worklet resamples 48 kHz and 44.1 kHz across render quanta into
   }
 });
 
-test("Live follows the active settings provider and has no Vertex or compatible-provider fallback", () => {
-  assert.equal(getLiveProvider(DEFAULT_USER_SETTINGS), "gemini");
-  assert.equal(getLiveProvider({ ...DEFAULT_USER_SETTINGS, selectedModel: "gpt-6.1-sol" }), "openai");
-  assert.equal(getLiveProvider({ ...DEFAULT_USER_SETTINGS, selectedModel: "openrouter:vendor/model" }), null);
-  assert.equal(getLiveProvider({ ...DEFAULT_USER_SETTINGS, selectedModel: "opencodego:glm-5.3" }), null);
-  assert.equal(getLiveProvider({ ...DEFAULT_USER_SETTINGS, usePersonalVertex: true }), null);
-  assert.equal(getLiveProvider(DEFAULT_USER_SETTINGS, { orgId: "org", projectId: "project" }), null);
+test("Live lists personal keys independently of text models, preferring the chat provider", () => {
+  const both = { ...DEFAULT_USER_SETTINGS, encryptedApiKey: "saved", openai: { encryptedApiKey: "saved", salt: "", enabledModels: [] } };
+  assert.deepEqual(getLiveProviders(DEFAULT_USER_SETTINGS), []);
+  assert.deepEqual(getLiveProviders(DEFAULT_USER_SETTINGS, null, true), ["gemini"]);
+  assert.deepEqual(getLiveProviders({ ...both, encryptedApiKey: "" }), ["openai"]);
+  assert.deepEqual(getLiveProviders({ ...both, openai: undefined, selectedModel: "gpt-6.1-sol" }), ["gemini"]);
+  assert.deepEqual(getLiveProviders(both), ["gemini", "openai"]);
+  assert.deepEqual(getLiveProviders({ ...both, selectedModel: "gpt-6.1-sol" }), ["openai", "gemini"]);
+  assert.deepEqual(getLiveProviders({ ...both, selectedModel: "openrouter:vendor/model" }), ["gemini", "openai"]);
+  assert.deepEqual(getLiveProviders({ ...both, usePersonalVertex: true }), ["gemini", "openai"]);
+  assert.deepEqual(getLiveProviders(both, { orgId: "org", projectId: "project" }), []);
 });

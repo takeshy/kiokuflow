@@ -46,7 +46,7 @@ kiokuflow is offline-first: files are cached in IndexedDB and load instantly, ed
 
 **Dashboard** — Drag-and-drop grid with undo/redo, one-click column/row alignment, multiple dashboards and a pinned home · File, Memo List, Base (Obsidian `.base` queries as table/cards/list), Kanban (`.kanban` YAML, drag-to-restatus written back to Markdown), Secret Manager, Timeline, Workflow output (with auto-refresh), and Web widgets
 
-**AI chat** — Gemini, OpenAI, OpenRouter, and OpenCode Go streaming chat with fetched model catalogues and multiple enabled models, plus model-dependent tools and attachments · Gemini / OpenAI Live voice conversations with voice selection, interruption, mute, saved transcripts, and read-only file/RAG search · Gemini image generation · user-defined slash commands with `{content}` / `{selection}` / `@file` templates and per-command model and tool overrides · `/run @workflow.yaml` from chat
+**AI chat** — Gemini, OpenAI, OpenRouter, and OpenCode Go streaming chat with fetched model catalogues and multiple enabled models, plus model-dependent tools and attachments · Gemini / OpenAI Live voice conversations with voice selection, interruption, mute, saved transcripts, and file/RAG search · Gemini image generation · user-defined slash commands with `{content}` / `{selection}` / `@file` templates and per-command model and tool overrides · `/run @workflow.yaml` from chat
 
 **Knowledge** — Local-disk RAG (or paid hosted Firestore RAG) using per-index Gemini/OpenAI embedding models, Top K, default-on BM25/vector hybrid search, and optional reranking (OFF / Jev / Gemini Decisions API) with search until a match is found · OKF knowledge bundles selectable per chat · MCP servers as tools (OAuth support, interactive MCP Apps) · Agent Skills, including one-click external skills from the catalog · plugins installed from GitHub or developed locally
 
@@ -194,7 +194,11 @@ MIT
 
 ### Chat context and Live
 
-Paste an image into chat or fork a user message with its attachments. In **Settings > General**, choose how many prior messages to send and optionally let Gemini Decisions or Jev add skills, OKF bundles and MCP servers per turn. In Live, select a microphone, search a RAG index independently of file access, or allow Markdown note creation and appending. Gemini Live also offers Google Search and extended-thinking levels.
+Paste an image into chat or fork a user message with its attachments. In **Settings > General**, choose how many prior messages to send and optionally let Gemini Decisions or Jev add skills, OKF bundles and MCP servers per turn.
+
+In **Chat → Live**, select Gemini or OpenAI independently of the text model using saved personal keys. Choose a voice and audio devices, then use the chat controls to mute, stop, change settings or restart. File access, RAG and Markdown edits are optional. Review note changes before applying them or set an auto-approval scope for the call. Gemini Live also supports Google Search, which keeps that run’s transcript out of history.
+
+Save **Tavily** or **Brave Search** keys under **Settings → AI providers → Web search**. Select the search service separately in text chat and Live. Queries go to the selected service and may incur additional charges.
 
 ## MCP permissions and read-only tools
 

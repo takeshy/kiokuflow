@@ -37,7 +37,9 @@ function ChatEn() {
         <p>In Settings &gt; AI providers &gt; OpenAI, choose <strong>Fetch model information</strong>, select multiple chat models, and save. Chat and workflow selectors show only your enabled models. Chat offers only enabled models from the active provider selected above the settings tabs. Saving a provider change switches chat to its default model when the previous model is unavailable. Slash-command model overrides must also use an offered model. Each provider keeps its own default model, even when another provider is active. Saving model selections with an unlocked API key requires no extra encryption-password entry.</p>
 
         <h2>Live Voice Conversations</h2>
-        <p>On phones, open the bottom <strong>Chat</strong> tab and tap <strong>Live</strong> in the chat header. Live follows the Gemini API or OpenAI provider selected in settings. Choose a Live model and voice, and start a conversation. The dialog fits the phone screen in portrait or landscape, with scrollable content and call controls kept visible. Unlock the corresponding saved API key in Settings &gt; General before connecting. Gemini Live requires your own Gemini API key, including on a paid plan; Vertex and OpenRouter/OpenCode Go are not supported. Allow microphone access over HTTPS or localhost. You can speak naturally, interrupt the AI, mute your microphone, and ask about your files. The voice is AI generated. Ending or closing Live stops the microphone and adds the transcript to chat history. Enable Read and search files to read the open file (including unsaved text), list/find files, and search cached text by voice. Text, text PDFs and DOCX/XLSX/PPTX are supported; you can separately allow creation and appending of Markdown notes when Drive tools permit edits. Paid users can select a synchronized RAG index in Live. Encrypted/private files are excluded. With Google Search enabled in Gemini Live, the transcript and suggestions appear only in the call.</p>
+        <p>In My Drive, open <strong>Chat → Live</strong>. Choose a provider with a saved personal key (Gemini or OpenAI), a model, and a voice. The text chat model stays unchanged. Unlock keys in Settings → General. Even on a paid plan, Gemini Live requires your own key. Allow microphone access over HTTPS or localhost. The reply uses an AI-generated voice and API charges apply.</p>
+        <p>Choose or test a microphone and select a speaker when supported. During a call, use the chat controls to mute, stop or end it. After stopping, restart directly or open Settings to switch providers. Transcripts appear in chat and are saved to history. When you select Google Search in Gemini Live, that call’s transcript and search suggestions appear only in the call controls.</p>
+        <p>File access includes unsaved editor text, cached text search, PDFs with text, DOCX, XLSX and PPTX. Private and encrypted files are excluded. Choose a synchronized RAG index separately. When Drive tools allow editing, enable note writing to create, append or replace a passage in a Markdown file. Review the proposed changes, request a revision or cancel. Auto-approval can cover one file, a folder or all editable notes for the call.</p>
 
         <h3>Model-Specific Limitations</h3>
         <ul>
@@ -63,7 +65,7 @@ function ChatEn() {
         <h3>Web Search Mode</h3>
 
         <p>
-          Web Search uses the selected provider's search service. Drive, MCP and RAG availability depends on the model and provider. OpenCode Go can use a separately configured web-search MCP tool.
+          For Tavily or Brave Search, save a key in Settings → AI providers → Web search. Select the service in text chat or Live. The model can send queries to that service, which may incur additional charges. These searches can be combined with RAG. Model web search uses the chat provider’s native service.
         </p>
 
         <h3>RAG and Drive Search</h3>
@@ -136,7 +138,9 @@ function ChatJa() {
         </p>
 
         <h2>Live音声会話</h2>
-        <p>スマホでは下部の<strong>Chat</strong>タブを開き、チャット上部の<strong>Live</strong>からモデルと声を選んで会話を開始します。設定で選択したGemini APIまたはOpenAIを使用します。縦向き・横向きに対応し、内容をスクロールしても会話の開始・終了ボタンを表示します。接続前に、一般設定で対応する保存済みAPIキーのロックを解除してください。Gemini Liveは有料プランでも自分のGemini APIキーが必要です。VertexやOpenRouter／OpenCode Goでは利用できません。HTTPSまたはlocalhostでマイクへのアクセスを許可してください。自然に話しかけたり、AIの発話に割り込んだり、マイクをミュートしたりできます。応答音声はAIが生成しています。終了・閉じる操作でマイクを停止し、会話テキストをチャット履歴へ追加します。「ファイルを参照・検索する」を有効にすると、開いているファイルの編集中の本文、ファイル一覧・名前検索・保存済み本文の検索を音声で利用できます。テキスト・文字を抽出できるPDF・DOCX／XLSX／PPTXに対応し、Drive ツールで編集を許可している場合は、ノートの作成と追記も個別に有効にできます。有料ユーザーはLive内で同期済みRAGを選択できます。暗号化ファイル・秘密情報のフォルダーは対象外です。Gemini LiveでGoogle検索を有効にした場合、会話テキストと検索候補は通話画面にのみ表示されます。</p>
+        <p>マイドライブで<strong>チャット → Live</strong>を開き、個人のAPIキーを登録したGeminiまたはOpenAIと、モデル・声を選びます。テキストチャットのモデルは変わりません。キーは一般設定でロックを解除してください。Gemini Liveは有料プランでも個人のキーが必要です。HTTPSまたはlocalhostでマイクの使用を許可します。応答はAI音声で、API利用料がかかります。</p>
+        <p>マイクの選択・テストと、対応ブラウザーではスピーカーの選択ができます。開始後はチャット欄でミュート・停止・終了を操作します。停止後はそのまま再開するか、「設定」でプロバイダーなどを変更できます。文字起こしはチャットに表示し、履歴に保存します。Gemini LiveでGoogle検索を選んだ場合、その通話の文字起こしと検索候補は通話画面だけに表示します。</p>
+        <p>ファイル参照では、編集中の本文、キャッシュ済みテキストの検索、文字情報のあるPDF、DOCX、XLSX、PPTXに対応します。暗号化ファイルや秘密情報のフォルダーは対象外です。同期済みのRAGは独立して選べます。Driveツールで編集を許可している場合、ノート作成・編集を有効にするとMarkdownの新規作成、追記、部分置換ができます。差分を見て適用・修正依頼・キャンセルを選べます。通話中の自動承認はファイル単位、フォルダー単位、または編集可能なノート全体に設定できます。</p>
 
         <h3>モデル固有の制限事項</h3>
         <ul>
@@ -150,7 +154,7 @@ function ChatJa() {
         </p>
         <ul>
           <li><strong>Driveツール</strong> — ファイルの読み取り、検索、フォルダ一覧、Driveでのファイルの作成・更新。</li>
-          <li><strong>Web検索</strong> — Google検索を使用したインターネット検索。</li>
+          <li><strong>Web検索</strong> — モデル標準の検索またはTavily・Brave Searchを利用します。</li>
           <li><strong>RAG / ファイル検索</strong> — RAGインデックス済みドキュメントの意味検索。</li>
           <li><strong>MCPツール</strong> — 接続されたMCPサーバーからのツール（データベース、API等）。</li>
           <li><strong>画像生成</strong> — 対応モデルで画像を生成。</li>
@@ -162,7 +166,7 @@ function ChatJa() {
         <h3>Web検索モード</h3>
 
         <p>
-          Web検索は選択したプロバイダーの検索機能を使います。GeminiはGoogle検索、OpenAIは組み込みWeb検索、OpenRouterはWebプラグインを利用します。Drive・MCP・RAGの併用可否はモデルとプロバイダーによって異なります。OpenCode Goでは別途設定したWeb検索用MCPツールを利用できます。
+          「設定 → AIプロバイダー → ウェブ検索」でTavilyまたはBrave Searchのキーを保存すると、テキストチャットやLiveで選べます。モデルが検索語を選択先に送信し、別途料金がかかる場合があります。RAGと併用できます。モデル標準の検索ではGeminiのGoogle検索、OpenAIの組み込みWeb検索、OpenRouterのWebプラグインを使います。
         </p>
 
         <h3>RAGとDrive検索</h3>

@@ -352,6 +352,8 @@ export function isOpenAIChatModel(model: string): boolean {
 }
 
 export interface OpenAIModelEntry { id: string; name: string; created?: number; ownedBy?: string }
+export type SearchProvider = "tavily" | "brave";
+
 export interface OpenAISettingsConfig {
   manualModels?: string[];
   encryptedApiKey: string;
@@ -799,6 +801,7 @@ export interface UserSettings {
   /** API credentials are encrypted with the common password configured in General. */
   openai?: OpenAISettingsConfig;
   /** Jev is a decision/filter service, not a chat model. */
+  searchProviders?: Partial<Record<SearchProvider, { encryptedApiKey: string; salt: string }>>;
   jev?: { encryptedApiKey?: string; salt?: string; useOpenRouter: boolean };
   compatibleProviders?: Partial<Record<CompatibleProvider, CompatibleProviderSettings>>;
   shortcutKeys: ShortcutKeyBinding[];

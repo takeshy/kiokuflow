@@ -9,9 +9,11 @@ interface EditConfirmationDialogProps {
   language: "en" | "ja";
   onConfirm: () => void;
   onCancel: () => void;
+  onRevise?: (request: string) => void;
 }
 
-export function EditConfirmationDialog({ proposal, language, onConfirm, onCancel }: EditConfirmationDialogProps) {
+export function EditConfirmationDialog({ proposal, language, onConfirm, onCancel, onRevise }: EditConfirmationDialogProps) {
+  const [revision, setRevision] = useState("");
   const [viewMode, setViewMode] = useState<DiffViewMode>("split");
   const diff = useMemo(() => createTwoFilesPatch(
     proposal.fileName,
@@ -49,6 +51,13 @@ export function EditConfirmationDialog({ proposal, language, onConfirm, onCancel
         <div className="min-h-0 flex-1 overflow-auto bg-gray-50 p-3 dark:bg-gray-950">
           <DiffView diff={diff} viewMode={viewMode} />
         </div>
+        {onRevise && <div className="flex gap-2 px-4 py-2">
+          <input aria-label={ja ? "追加の指示" : "Revision request"} value={revision} onChange={event => setRevision(event.target.value)}
+            placeholder={ja ? "修正してほしい内容" : "Describe the changes you want"}
+            className="min-w-0 flex-1 rounded-md border border-gray-300 px-2 text-sm dark:border-gray-600" />
+          <button type="button" disabled={!revision.trim()} onClick={() => onRevise(revision.trim())}
+            className="min-h-10 text-sm text-blue-600 disabled:opacity-50 dark:text-blue-300">{ja ? "修正を依頼" : "Request revision"}</button>
+        </div>}
         <div className="flex shrink-0 justify-end gap-2 border-t border-gray-200 px-4 py-3 sm:px-5 dark:border-gray-700">
           <button type="button" onClick={onCancel} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800">
             {ja ? "キャンセル" : "Cancel"}

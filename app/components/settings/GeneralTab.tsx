@@ -45,7 +45,7 @@ import { JevSettings } from "./JevSettings";
 import { OpenAISettings } from "./OpenAISettings";
 import { createProviderSettingsDrafts, previewProviderSettings, serializeProviderSettingsDrafts, type ProviderSettingsDrafts } from "~/services/provider-settings-drafts";
 
-type AiTab = ChatSettingsProvider | "jev";
+type AiTab = ChatSettingsProvider | "jev" | "search";
 
 interface PersonalVertexOAuthStatus {
   connected: boolean;
@@ -153,15 +153,15 @@ export function GeneralTab({
   // AI provider sub-tab. The balance arrives after mount, so it cannot take
   // part in the initial value — only the saved opt-in can.
   const hasVertexBalance = personalBalance != null && personalBalance > 0;
-  const [aiTab, setAiTab] = useState<AiTab>(() => ["apikey", "openai", "jev", "openrouter", "opencodego", ...(!settings.localMode ? ["vertex"] : [])].includes(requestedProvider || "") ? requestedProvider as AiTab : activeSettingsProvider(settings));
+  const [aiTab, setAiTab] = useState<AiTab>(() => ["apikey", "openai", "jev", "search", "openrouter", "opencodego", ...(!settings.localMode ? ["vertex"] : [])].includes(requestedProvider || "") ? requestedProvider as AiTab : activeSettingsProvider(settings));
   useEffect(() => {
-    if (["apikey", "openai", "jev", "openrouter", "opencodego", ...(!settings.localMode ? ["vertex"] : [])].includes(requestedProvider || "")) setAiTab(requestedProvider as AiTab);
+    if (["apikey", "openai", "jev", "search", "openrouter", "opencodego", ...(!settings.localMode ? ["vertex"] : [])].includes(requestedProvider || "")) setAiTab(requestedProvider as AiTab);
   }, [requestedProvider, settings.localMode]);
   const [activeProvider, setActiveProvider] = useState<ChatSettingsProvider>(() => activeSettingsProvider(settings));
   const [providerModels, setProviderModels] = useState(() => getProviderDefaultModels(settings));
-  const selectedModel = aiTab === "jev" ? "" : providerModels[aiTab];
+  const selectedModel = aiTab === "jev" || aiTab === "search" ? "" : providerModels[aiTab];
   const setSelectedModel = useCallback((model: ModelType | "") => {
-    if (aiTab !== "jev") setProviderModels(previous => ({ ...previous, [aiTab]: model }));
+    if (aiTab !== "jev" && aiTab !== "search") setProviderModels(previous => ({ ...previous, [aiTab]: model }));
   }, [aiTab]);
   const modelForProvider = (provider: ChatSettingsProvider): ModelType | "" => {
     const candidate = providerModels[provider];
@@ -198,7 +198,7 @@ export function GeneralTab({
 
   // When plan changes, reset model if it's not available
   useEffect(() => {
-    if (aiTab === "jev" || aiTab === "openai" || aiTab === "openrouter" || aiTab === "opencodego") return;
+    if (aiTab === "search" || aiTab === "jev" || aiTab === "openai" || aiTab === "openrouter" || aiTab === "opencodego") return;
     if (selectedModel && !isModelAllowedForPlan(apiPlan, selectedModel as ModelType)) {
       setSelectedModel(getDefaultModelForPlan(apiPlan));
     }
@@ -358,6 +358,7 @@ export function GeneralTab({
             onClick={() => selectAiTab("openai")}
             className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${aiTab === "openai" ? "border-blue-500 font-medium text-blue-600" : "border-transparent text-gray-500"}`}
           >OpenAI</button>
+          <button type="button" disabled={providerBusy} role="tab" id="ai-provider-search" aria-controls="ai-panel-search" aria-selected={aiTab === "search"} tabIndex={aiTab === "search" ? 0 : -1} onClick={() => selectAiTab("search")} className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${aiTab === "search" ? "border-blue-500 font-medium text-blue-600" : "border-transparent text-gray-500"}`}>{language === "ja" ? "ウェブ検索" : "Web search"}</button>
           <button type="button" disabled={providerBusy} role="tab" id="ai-provider-jev" aria-controls="ai-panel-jev" aria-selected={aiTab === "jev"} tabIndex={aiTab === "jev" ? 0 : -1} onClick={() => selectAiTab("jev")} className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${aiTab === "jev" ? "border-blue-500 font-medium text-blue-600" : "border-transparent text-gray-500"}`}>Jev</button>
           {(["openrouter", "opencodego"] as const).map(provider => <button key={provider} type="button" disabled={providerBusy} role="tab" id={`ai-provider-${provider}`} aria-controls={`ai-panel-${provider}`} aria-selected={aiTab === provider} tabIndex={aiTab === provider ? 0 : -1} onClick={() => selectAiTab(provider)} className={`whitespace-nowrap border-b-2 px-3 py-2 text-sm ${aiTab === provider ? "border-blue-500 font-medium text-blue-600" : "border-transparent text-gray-500"}`}>{COMPATIBLE_PROVIDERS[provider].name}</button>)}
           {(!settings.localMode && (vertexAvailable !== false || activeProvider === "vertex" || aiTab === "vertex")) && (
@@ -484,6 +485,26 @@ export function GeneralTab({
           </div>
         </div>}
 
+        {aiTab === "search" && <div role="tabpanel" id="ai-panel-search" aria-labelledby="ai-provider-search" className="mb-6 space-y-4 text-sm">
+          <p>{language === "ja" ? "チャットやLiveで検索先を選ぶと、そのサービスに検索語を送信します。別途API利用料がかかる場合があります。" : "Chat and Live send queries to the search service you select. Additional API charges may apply."}</p>
+          {!encryptionReady && <button type="button" onClick={onOpenGeneral} className="text-blue-600">{language === "ja" ? "一般設定で暗号化パスワードを設定してください" : "Set up encryption in General first"}</button>}
+          {(["tavily", "brave"] as const).map(provider => {
+            const draft = providerDrafts[provider];
+            const saved = !!settings.searchProviders?.[provider]?.encryptedApiKey;
+            const update = (apiKey: string, remove = false) => setProviderDrafts(previous => ({
+              ...previous, [provider]: { ...draft, apiKey, remove, dirty: remove || !!apiKey.trim() },
+            }));
+            return <div key={provider}>
+              <label>{provider === "tavily" ? "Tavily" : "Brave Search"} API key
+                <input type="password" autoComplete="off" className={inputClass} disabled={!encryptionReady || draft.remove} value={draft.apiKey}
+                  placeholder={saved ? (language === "ja" ? "保存済み（空欄で保持）" : "Saved (leave blank to keep)") : ""}
+                  onChange={event => update(event.target.value)} />
+              </label>
+              {saved && <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={!!draft.remove} onChange={event => update("", event.target.checked)} />
+                {language === "ja" ? "保存時にこのキーを削除" : "Remove this key on save"}</label>}
+            </div>;
+          })}
+        </div>}
         {aiTab === "jev" && <div role="tabpanel" id="ai-panel-jev" aria-labelledby="ai-provider-jev"><JevSettings settings={settings} onOpenGeneral={onOpenGeneral} draft={providerDrafts.jev} onChange={draft => setProviderDrafts(previous => ({ ...previous, jev: draft }))} onBusyChange={setProviderBusy} openRouterApiKey={providerDrafts.openrouter.apiKey} /></div>}
         {(aiTab === "openrouter" || aiTab === "opencodego") && <div role="tabpanel" id={`ai-panel-${aiTab}`} aria-labelledby={`ai-provider-${aiTab}`}>
           <CompatibleProviderSettings key={aiTab} provider={aiTab} settings={settings} onOpenGeneral={onOpenGeneral} draft={providerDrafts[aiTab]} onChange={draft => setProviderDrafts(previous => ({ ...previous, [aiTab]: draft }))} onBusyChange={setProviderBusy} />

@@ -12,7 +12,8 @@ import { searchFileNames, searchFileContents } from "./file-search";
 import { isEncryptedFile } from "./crypto-core";
 import { base64ToBytes } from "~/utils/media-utils";
 import { extractOfficeText } from "./office-text";
-import type { LiveToolCall } from "./live-tool-definitions";
+import type { DriveEditProposal } from "~/engine/local-executor";
+import { isLiveWrite, type LiveToolCall } from "./live-tool-definitions";
 
 export interface LiveFileContext {
   rootFolderId: string;
@@ -63,8 +64,14 @@ async function readBytes(fileId: string, signal: AbortSignal) {
   return bytes;
 }
 
+export type ReviewLiveNote = (proposal: DriveEditProposal, signal: AbortSignal) => Promise<boolean | string>;
+
+export function matchesLiveApproval(path: string, target: string) {
+  return !target || (target.endsWith("/") ? path.startsWith(target) : path === target);
+}
+
 /** Bind every tool to the workspace and permissions selected at call start. */
-export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?: LiveRagSelection, writeAccess = false) {
+export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?: LiveRagSelection, writeAccess: boolean | ReviewLiveNote = false) {
   const rootFolderId = getContext().rootFolderId;
   return async (call: LiveToolCall, signal: AbortSignal): Promise<unknown> => {
     signal.throwIfAborted();
@@ -80,20 +87,21 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
     if (meta && meta.rootFolderId !== rootFolderId) throw new Error("Workspace metadata is not ready. Reload the file tree.");
     const files = context.files.filter(file => !isLivePrivatePath(file.path || file.name, context.secretFolder));
     const args = call.args;
-    if (call.name === "create_note" || call.name === "append_to_note") {
+    if (isLiveWrite(call.name)) {
       if (!writeAccess) throw new Error("Live note writing is disabled.");
-      const append = call.name === "append_to_note";
+      const updating = call.name !== "create_note";
+      const editing = call.name === "edit_note";
       const active = files.find(file => file.id === context.currentFile?.id);
-      const requested = args.path ?? (append && active ? active.path || active.name : "");
+      const requested = args.path ?? (updating && active ? active.path || active.name : "");
       if (typeof requested !== "string" || !requested.trim() || requested.length > 1024 ||
         (/[:\\]/.test(requested) || Array.from(requested).some(c => c.charCodeAt(0) < 32)) || requested.split("/").some(part => !part.trim() || part.startsWith("."))) throw new Error("Use a relative Markdown note path.");
       const path = /\.[^/]+$/.test(requested) ? requested.trim() : requested.trim() + ".md";
       if (!/\.md$/i.test(path) || isLivePrivatePath(path, context.secretFolder) || isSyncExcludedPath(path)) throw new Error("Use a visible Markdown note path.");
-      if (typeof args.content !== "string" || !args.content.trim() || new TextEncoder().encode(args.content).length > 128000) throw new Error("Provide note text up to 128 KB.");
+      if (typeof args.content !== "string" || (!editing && !args.content.trim()) || new TextEncoder().encode(args.content).length > 128000) throw new Error("Provide note text up to 128 KB.");
       const existing = files.find(file => (file.path || file.name) === path)?.id;
-      if (append && !existing) throw new Error("Note not found.");
-      if (!append && (existing || Object.values(meta?.files ?? {}).some(file => file.name === path))) throw new Error("Note already exists.");
-      if (!append && navigator.onLine !== false) {
+      if (updating && !existing) throw new Error("Note not found.");
+      if (!updating && (existing || Object.values(meta?.files ?? {}).some(file => file.name === path))) throw new Error("Note already exists.");
+      if (!updating && navigator.onLine !== false) {
         const response = await fetch("/api/drive/files", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ action: "findByName", name: path }), signal });
         if (!response.ok || (await response.json()).file) throw new Error("Cannot create a new note at that path.");
@@ -107,8 +115,16 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
         if (typeof body.content !== "string") throw new Error("Note text is unavailable.");
         previous = body.content;
       }
-      if (isEncryptedFile(previous)) throw new Error("Cannot append to an encrypted note.");
-      const content = previous ? previous + (previous.endsWith("\n") ? "" : "\n") + args.content : args.content;
+      if (isEncryptedFile(previous)) throw new Error("Cannot change an encrypted note.");
+      let content = previous ? previous + (previous.endsWith("\n") ? "" : "\n") + args.content : args.content;
+      if (editing) {
+        const original = args.oldText;
+        if (typeof original !== "string" || !original.trim() || !previous.includes(original) || previous.indexOf(original) !== previous.lastIndexOf(original)) {
+          throw new Error("Provide an exact passage that occurs once in this note.");
+        }
+        const replacement = args.content;
+        content = previous.replace(original, () => replacement);
+      }
       const checkEditor = () => {
         if (!existing) return;
         const latest = getContext();
@@ -116,16 +132,23 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
         assertMarkdownDraftsSaved(existing, previous);
         const current = latest.currentFile;
         if (hasPendingCacheSave(existing) || (current?.id === existing && current.content !== null && current.content !== previous)) {
-          throw new Error("Save the open note before appending.");
+          throw new Error("Save the open note before editing.");
         }
       };
+      if (typeof writeAccess === "function") {
+        checkScope(); checkEditor();
+        const decision = await writeAccess({ fileId: existing ?? "", fileName: path, oldContent: previous, newContent: content }, signal);
+        checkScope();
+        if (typeof decision === "string") return { saved: false, path, additionalRequest: decision };
+        if (!decision) return { saved: false, path, cancelled: true };
+      }
       const fileId = await commitLiveNote({
         rootFolderId, path, existingId: existing, expectedCache: cached?.content, previous, content,
         checkScope: () => { checkScope(); checkEditor(); },
       });
       if (existing) {
         // An input event can land while IndexedDB is committing. Before
-        // publishing file-restored, undo our append if the editor advanced.
+        // publishing file-restored, undo our change if the editor advanced.
         // The cache comparison also protects any intervening writer.
         try {
           checkEditor();
@@ -136,8 +159,8 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
         }
       }
       if (typeof window !== "undefined") {
-        await processDriveEvent({ type: append ? "updated" : "created", fileId, fileName: path, content });
-        if (!append) window.dispatchEvent(new Event("pending-files-created"));
+        await processDriveEvent({ type: updating ? "updated" : "created", fileId, fileName: path, content });
+        if (!updating) window.dispatchEvent(new Event("pending-files-created"));
       }
       return { success: true, path };
     }

@@ -1,3 +1,4 @@
+import { EXTERNAL_SEARCH_TOOL } from "~/services/external-search";
 import { mcpImageChunks, mcpImagesForCall } from "~/services/mcp-media";
 import { fetchWithMcpApproval, answerMcpApproval } from "~/hooks/mcp-approval-client";
 import { isReadOnlyDriveTool } from "~/services/drive-tool-definitions";
@@ -55,6 +56,7 @@ import {
  */
 export interface LocalChatCallbacks extends SkillWorkflowCallbacks {
   onDriveEvent?: (event: DriveEvent) => void;
+  onWebSearch?: (query: unknown) => Promise<unknown>;
   onProposeDriveEdit?: (proposal: DriveEditProposal) => Promise<boolean>;
   onMcpApp?: (app: McpAppInfo) => void;
   onSkillWorkflowLog?: (log: ExecutionLog) => void;
@@ -314,6 +316,7 @@ function buildToolDispatcher(
     args: Record<string, unknown>,
   ): Promise<unknown> => {
     if (abortSignal?.aborted) throw new Error("Aborted");
+    if (name === EXTERNAL_SEARCH_TOOL.name && options?.personalVertex && callbacks?.onWebSearch) return callbacks.onWebSearch(args.query);
 
     if (planApprovalPending && (name === "create_drive_file" || name === "update_drive_file")) {
       return { error: "BLOCKED: You must present a plan to the user FIRST and wait for their confirmation before writing any file. List ALL files you will create with full web/ paths, then STOP. Do NOT call any file-writing tools in this turn." };
@@ -569,6 +572,7 @@ export async function* executeChatStream(
 
   // Build extra tool definitions (client-only tools) to send to server
   const extraToolDefinitions: ToolDefinition[] = [];
+  if (personalVertex && callbacks?.onWebSearch) extraToolDefinitions.push(EXTERNAL_SEARCH_TOOL);
   extraToolDefinitions.push(...buildOkfDocumentTool(activeOkfBundleIds));
   extraToolDefinitions.push(...TIMELINE_TOOL_DEFINITIONS.filter(tool => driveToolMode !== "readOnly" || isReadOnlyDriveTool(tool.name)));
   extraToolDefinitions.push(EXECUTE_JAVASCRIPT_TOOL);

@@ -7,6 +7,7 @@ import { useI18n } from "~/i18n/context";
 
 interface MessageListProps {
   messages: Message[];
+  live?: boolean;
   streamingContent?: string;
   streamingThinking?: string;
   streamingToolCalls?: ToolCall[];
@@ -33,6 +34,7 @@ interface MessageListProps {
 
 export function MessageList({
   messages,
+  live,
   streamingContent,
   streamingThinking,
   streamingToolCalls,
@@ -55,10 +57,12 @@ export function MessageList({
 
   // Auto-scroll to bottom when new messages arrive or streaming content updates
   useEffect(() => {
-    if (bottomRef.current) {
+    if (live && containerRef.current) {
+      containerRef.current.scrollTop = containerRef.current.scrollHeight;
+    } else if (bottomRef.current) {
       bottomRef.current.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages, streamingContent, streamingThinking]);
+  }, [live, messages, streamingContent, streamingThinking]);
 
   // Build a partial assistant message from streaming data
   const hasStreamingData = streamingContent || streamingThinking || (streamingToolCalls && streamingToolCalls.length > 0);
@@ -82,7 +86,7 @@ export function MessageList({
       ref={containerRef}
       className="flex-1 overflow-y-auto px-4 py-4"
     >
-      {messages.length === 0 && !streamingMessage ? (
+      {messages.length === 0 && !streamingMessage ? live ? null : (
         <div className="flex h-full items-center justify-center">
           <div className="mx-auto max-w-md text-center">
             {isPro && onBuildWebApp ? (
