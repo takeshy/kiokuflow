@@ -28,7 +28,7 @@ import {
   readRemoteSyncMeta,
   readReconciledRemoteSyncMeta,
   readReconciledRemoteSyncMetaWithFile,
-  writeRemoteSyncMeta,
+  writeVerifiedSyncMeta,
   rebuildSyncMeta,
   saveConflictBackup,
   SYNC_META_FILE_NAME,
@@ -42,6 +42,7 @@ import { createLogContext, emitLog } from "~/services/logger.server";
 import { findAmbiguousPushPaths, indexUniqueRemotePaths, remoteChangedSincePushSnapshot } from "~/services/sync-push-guard";
 import { deleteSingleFileFromRag } from "~/services/rag-index.server";
 import { DEFAULT_RAG_STORE_KEY } from "~/types/settings";
+import { upsertDriveFileInMeta } from "kiokuflow-sync-core/sync-meta";
 import { parseConflictBackupName } from "kiokuflow-sync-core/conflict";
 
 // GET: Fetch remote sync meta + current file list
@@ -245,10 +246,10 @@ export async function action({ request }: Route.ActionArgs) {
           files: {},
         };
       if (resolvedEntry) {
-        remoteMeta.files[resolvedFileId] = resolvedEntry;
+        upsertDriveFileInMeta(remoteMeta, { id: resolvedFileId, ...resolvedEntry });
       }
       remoteMeta.lastUpdatedAt = new Date().toISOString();
-      await writeRemoteSyncMeta(
+      await writeVerifiedSyncMeta(
         validTokens.accessToken,
         validTokens.rootFolderId,
         remoteMeta
@@ -355,7 +356,7 @@ export async function action({ request }: Route.ActionArgs) {
             delete remoteMeta.files[f.id];
           }
           remoteMeta.lastUpdatedAt = new Date().toISOString();
-          await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
+          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
         }
 
         return logAndReturn({ deleted: files.length });
@@ -430,7 +431,7 @@ export async function action({ request }: Route.ActionArgs) {
         remoteMeta.files[fileId] = entry;
       }
       remoteMeta.lastUpdatedAt = new Date().toISOString();
-      await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
+      await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
 
       return logAndReturn({ restored: entries.length, remoteMeta });
     }
@@ -514,7 +515,7 @@ export async function action({ request }: Route.ActionArgs) {
             remoteMeta.files[fileId] = entry;
           }
           remoteMeta.lastUpdatedAt = new Date().toISOString();
-          await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
+          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
         }
         return logAndReturn({ restored: entries.length, remoteMeta });
       } catch {
@@ -605,7 +606,7 @@ export async function action({ request }: Route.ActionArgs) {
           delete remoteMeta.files[fileId];
         }
         remoteMeta.lastUpdatedAt = new Date().toISOString();
-        await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
+        await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, remoteMeta);
         return logAndReturn({ restored: fileIds.length, remoteMeta });
       } catch {
         return logAndReturn({ restored: 0, error: "Restore failed" });
@@ -969,12 +970,12 @@ export async function action({ request }: Route.ActionArgs) {
           }
           for (const id of deletionResults.deleted) delete latestMeta.files[id];
           latestMeta.lastUpdatedAt = new Date().toISOString();
-          await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, latestMeta);
+          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, latestMeta);
           // Return merged meta so client has the complete picture
           pushRemoteMeta = latestMeta;
         } else {
           pushRemoteMeta.lastUpdatedAt = new Date().toISOString();
-          await writeRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId, pushRemoteMeta);
+          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, pushRemoteMeta);
         }
       }
 

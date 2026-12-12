@@ -8,7 +8,7 @@ import {
   applyPushedFileMetadata,
   deleteCachedFile,
   getAllCachedFileIds,
-  clearAllEditHistory,
+  commitFullPull,
   getLocallyModifiedFileIds,
   getEditHistoryForFile,
   getCachedRemoteMeta,
@@ -528,25 +528,22 @@ export function useSync() {
         // their content ever being pulled, hiding the updates forever.
         if (pushData.remoteMeta) {
           const returnedMeta = pushData.remoteMeta as SyncMeta;
-          const existingLocal = await getLocalSyncMeta();
-          const mergedLocal: LocalSyncMeta = existingLocal ?? {
-            id: "current",
-            lastUpdatedAt: returnedMeta.lastUpdatedAt,
-            files: {},
-          };
-          for (const fid of pushedResultIds) {
-            const entry = returnedMeta.files[fid];
-            if (entry) {
-              mergedLocal.files[fid] = {
-                md5Checksum: entry.md5Checksum,
-                modifiedTime: entry.modifiedTime,
-                name: entry.name,
-                size: entry.size,
+          await patchLocalSyncMeta((meta) => {
+            for (const result of pushData.results as Array<{ fileId: string; md5Checksum: string; modifiedTime: string }>) {
+              const entry = returnedMeta.files[result.fileId];
+              // A reconciled response can include a newer concurrent write.
+              // Only the uploaded revision is a valid local baseline.
+              const sent = remoteMeta?.files[result.fileId];
+              meta.files[result.fileId] = {
+                md5Checksum: result.md5Checksum,
+                modifiedTime: result.modifiedTime,
+                name: sent?.name ?? entry?.name,
+                size: entry?.md5Checksum === result.md5Checksum ? entry.size : undefined,
               };
             }
-          }
-          mergedLocal.lastUpdatedAt = returnedMeta.lastUpdatedAt;
-          await setLocalSyncMeta(mergedLocal);
+            meta.lastUpdatedAt = returnedMeta.lastUpdatedAt;
+            return true;
+          }, { createIfMissing: true });
           await updateCachedRemoteMetaFromSyncMeta(returnedMeta);
         }
       }
@@ -1069,6 +1066,7 @@ export function useSync() {
     try {
       const isMobile = window.matchMedia("(max-width: 768px)").matches;
 
+      const pending = await getPendingDeletions();
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1130,10 +1128,7 @@ export function useSync() {
         }
       }
 
-      // Full pull means remote is authoritative — clear all local edit history
-      await clearAllEditHistory();
-
-      await setLocalSyncMeta(updatedMeta);
+      await commitFullPull(updatedMeta, pending);
       // Full pull is authoritative — overwrite CachedRemoteMeta WITHOUT merging "new:" entries.
       // Any pending local-only files are discarded along with their edit history (cleared above).
       if (data.remoteMeta) {

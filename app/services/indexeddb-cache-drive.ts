@@ -444,6 +444,26 @@ export async function setLocalSyncMeta(meta: LocalSyncMeta): Promise<void> {
   await txPut(db, "syncMeta", meta);
 }
 
+/** Commit the authoritative Drive baseline and retire only deletions that
+ * predate this Full Pull. Another tab can queue a new deletion mid-download. */
+export async function commitFullPull(meta: LocalSyncMeta, pending: PendingDeletion[]): Promise<void> {
+  const db = await getDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["syncMeta", "editHistory", "pendingDeletions"], "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Full Pull transaction aborted"));
+    tx.objectStore("syncMeta").put(meta);
+    tx.objectStore("editHistory").clear();
+    const store = tx.objectStore("pendingDeletions");
+    for (const { fileId, queuedAt } of pending) {
+      const request = store.get(fileId);
+      request.onsuccess = () => {
+        if (request.result?.queuedAt === queuedAt) store.delete(fileId);
+      };
+    }
+  });
+}
+
 /**
  * Read-modify-write LocalSyncMeta inside a single readwrite transaction.
  *

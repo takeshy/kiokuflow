@@ -228,11 +228,12 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         getAllCachedFileIds,
         setCachedFile,
         deleteCachedFile,
-        setLocalSyncMeta,
-        clearAllEditHistory,
+        commitFullPull,
+        getPendingDeletions,
         getCachedRemoteMeta,
         setCachedRemoteMeta,
-      } = await import("~/services/indexeddb-cache");
+      } = await import("~/services/indexeddb-cache-drive");
+      const pending = await getPendingDeletions();
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -269,10 +270,7 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         }
       }
 
-      // Full pull means remote is authoritative — clear all local edit history
-      await clearAllEditHistory();
-
-      await setLocalSyncMeta(updatedMeta);
+      await commitFullPull(updatedMeta, pending);
       const cachedRemote = await getCachedRemoteMeta();
       await setCachedRemoteMeta({
         id: "current",

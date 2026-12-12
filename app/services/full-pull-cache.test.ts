@@ -36,3 +36,21 @@ test("Full Pull leaves text cache records unencoded", () => {
   assert.equal(record.encoding, undefined);
   assert.equal(record.content, "version: 1\n");
 });
+
+test("Full Pull retires old deletions without cancelling newer ones", async () => {
+  await import("fake-indexeddb/auto");
+  const cache = await import("./indexeddb-cache-drive");
+  const queue = (fileId: string, queuedAt: number) =>
+    cache.queuePendingDeletion({ fileId, fileName: fileId, queuedAt });
+  await queue("restored", 1);
+  await queue("requeued", 1);
+  const pending = await cache.getPendingDeletions();
+  await queue("requeued", 2);
+  await queue("new", 2);
+  const baseline = { id: "current" as const, lastUpdatedAt: "now", files: {
+    restored: { md5Checksum: "new", modifiedTime: "now" },
+  } };
+  await cache.commitFullPull(baseline, pending);
+  assert.deepEqual(await cache.getLocalSyncMeta(), baseline);
+  assert.deepEqual((await cache.getPendingDeletions()).map(entry => entry.fileId).sort(), ["new", "requeued"]);
+});

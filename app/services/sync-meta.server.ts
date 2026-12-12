@@ -21,6 +21,7 @@ import {
 import { publicFilePath } from "./public-link.server";
 import {
   addUntrackedFilesToSyncMeta,
+  assertRegistrySnapshot,
   isFileRemovedFromSyncRoot,
   mergeSyncMetaSnapshots,
   pickSyncMetaToKeep,
@@ -125,6 +126,15 @@ export async function writeRemoteSyncMeta(
   options: SyncMetaOperationOptions = {}
 ): Promise<void> {
   await store.write(accessToken, rootFolderId, meta, options);
+}
+
+/** A simultaneous sync may have replaced the registry before the client
+ * commits its baseline. Leave the local changes pending in that case. */
+export async function writeVerifiedSyncMeta(
+  accessToken: string, rootFolderId: string, meta: SyncMeta,
+): Promise<void> {
+  const id = await store.write(accessToken, rootFolderId, meta);
+  assertRegistrySnapshot(meta, JSON.parse(await readFile(accessToken, id)));
 }
 
 /**
