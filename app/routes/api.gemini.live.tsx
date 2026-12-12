@@ -2,11 +2,12 @@ import { z } from "zod";
 import type { Route } from "./+types/api.gemini.live";
 import { requireAuth } from "~/services/session.server";
 import { validateOrigin } from "~/utils/security";
-import { GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES, geminiLiveSetup } from "~/services/gemini-live-config";
+import { GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES, LIVE_TRANSLATION_LANGUAGES, geminiLiveSetup } from "~/services/gemini-live-config";
 
 const schema = z.object({
   model: z.enum(GEMINI_LIVE_MODELS), voice: z.enum(GEMINI_LIVE_VOICES),
   webSearch: z.boolean().optional(),
+  targetLanguageCode: z.enum(LIVE_TRANSLATION_LANGUAGES).optional(),
   thinkingLevel: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
   instructions: z.string().max(100_000), language: z.enum(["ja", "en"]),
   writeAccess: z.boolean().optional(),

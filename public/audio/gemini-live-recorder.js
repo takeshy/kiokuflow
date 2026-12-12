@@ -1,14 +1,15 @@
-// Capture mono microphone audio as 16 kHz, little-endian PCM16 in 40 ms frames.
+// Capture mono microphone audio as 16 kHz, little-endian PCM16 in 40 ms conversation or 100 ms translation frames.
 // Keep the fractional resampling state across render quanta (e.g. 44.1 kHz).
 class GeminiLiveRecorder extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
+    this.frameSamples = options?.processorOptions?.frameSamples === 1600 ? 1600 : 640;
     this.ratio = sampleRate / 16000;
     this.reset();
     this.port.onmessage = () => this.reset();
   }
   reset() {
-    this.frame = new DataView(new ArrayBuffer(640 * 2));
+    this.frame = new DataView(new ArrayBuffer(this.frameSamples * 2));
     this.index = 0;
     this.remaining = this.ratio;
     this.sum = 0;
@@ -28,9 +29,9 @@ class GeminiLiveRecorder extends AudioWorkletProcessor {
           this.frame.setInt16(this.index++ * 2, Math.round(value * (value < 0 ? 32768 : 32767)), true);
           this.sum = 0;
           this.remaining = this.ratio;
-          if (this.index === 640) {
+          if (this.index === this.frameSamples) {
             this.port.postMessage(this.frame.buffer, [this.frame.buffer]);
-            this.frame = new DataView(new ArrayBuffer(640 * 2));
+            this.frame = new DataView(new ArrayBuffer(this.frameSamples * 2));
             this.index = 0;
           }
         }
