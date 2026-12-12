@@ -12,7 +12,6 @@ export interface LiveOptions extends LiveFileAccess {
   language: "ja" | "en";
   webSearch?: boolean;
   microphoneId?: string;
-  targetLanguageCode?: string;
   thinkingLevel?: "LOW" | "MEDIUM" | "HIGH";
 }
 export interface LiveCallbacks {

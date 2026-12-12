@@ -61,7 +61,6 @@ or Vertex balance. Vertex and OpenRouter/OpenCode Go have no Live option.
 Choose a Live model and voice, optionally include the last 20 text-chat
 messages as context, then click **Start conversation** and grant microphone
 access. Gemini defaults to `gemini-4-live` in Fast mode. Choose LOW, MEDIUM or HIGH for additional thinking.
-For speech translation, select `gemini-4-live-translate` and choose the target language. Translation uses microphone audio only, with no chat context, file tools, RAG or web search.
 Other available models include `gemini-3.8-live`, `gemini-3.8-live-extended-thinking`, and
 `gemini-3.1-flash-live-preview`, subject to account access. It obtains a
 single-use, short-lived token from `/api/gemini/live` using the unlocked

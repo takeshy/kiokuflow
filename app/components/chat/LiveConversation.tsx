@@ -1,13 +1,13 @@
 import { LiveSearchSuggestions, canRenderLiveSearchSuggestions } from "./LiveSearchSuggestions";
 import { LiveAudioDevices } from "./LiveAudioDevices";
 import { ragSettingDisplayName } from "~/config/branding";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Mic, MicOff, PhoneOff, X } from "lucide-react";
 import { useI18n } from "~/i18n/context";
 import { OpenAILiveSession, LIVE_MODELS, LIVE_VOICES, type LiveState, type LiveTranscript } from "~/services/openai-live";
 import { GeminiLiveSession } from "~/services/gemini-live";
-import { EXTENDED_THINKING_MODEL, GEMINI_4_LIVE, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES, LIVE_TRANSLATE_MODEL, LIVE_TRANSLATION_LANGUAGES } from "~/services/gemini-live-config";
+import { EXTENDED_THINKING_MODEL, GEMINI_4_LIVE, GEMINI_LIVE_MODELS, GEMINI_LIVE_VOICES } from "~/services/gemini-live-config";
 import type { LiveProvider, LiveSession } from "~/services/live-session";
 import { createLiveFileToolRunner, isLivePrivatePath, type LiveFileContext } from "~/services/live-file-tools";
 import { LIVE_FILE_INSTRUCTIONS } from "~/services/live-tool-definitions";
@@ -28,13 +28,6 @@ export function LiveConversation({ provider, systemPrompt, messages, fileContext
   const [microphone, setMicrophone] = useState("");
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
   const [thinkingLevel, setThinkingLevel] = useState<"LOW" | "MEDIUM" | "HIGH">();
-  const translating = model === LIVE_TRANSLATE_MODEL;
-  const [targetLanguage, setTargetLanguage] = useState<string>(language);
-  const translationLanguages = useMemo(() => {
-    const names = new Intl.DisplayNames([language], { type: "language" });
-    return LIVE_TRANSLATION_LANGUAGES.map(code => ({ code, name: names.of(code) ?? code }))
-      .sort((a, b) => a.name.localeCompare(b.name, language));
-  }, [language]);
   const [voice, setVoice] = useState<string>(voices[0]);
   const [muted, setMuted] = useState(false);
   const [error, setError] = useState("");
@@ -125,10 +118,6 @@ export function LiveConversation({ provider, systemPrompt, messages, fileContext
         <label className="min-w-0">{ja ? "モデル" : "Model"}<select disabled={state !== "idle"} value={model} onChange={(event) => setModel(event.target.value)} className="ml-2 min-h-11 max-w-full rounded border bg-transparent p-1">
           {models.map((item) => <option key={item}>{item}</option>)}
         </select></label>
-        {translating && <label>{ja ? "翻訳先の言語" : "Target language"}<select value={targetLanguage} disabled={state !== "idle"}
-          className="ml-2 min-h-11 rounded border bg-transparent p-1" onChange={event => setTargetLanguage(event.target.value)}>
-          {translationLanguages.map(({ code, name }) => <option key={code} value={code}>{name}</option>)}
-        </select></label>}
         {(model === GEMINI_4_LIVE || model === EXTENDED_THINKING_MODEL) && <label>{ja ? "思考レベル" : "Thinking level"}<select value={thinkingLevel ?? (model === GEMINI_4_LIVE ? "" : "LOW")}
           disabled={state !== "idle"} className="ml-2 min-h-11 rounded border bg-transparent p-1" onChange={event => setThinkingLevel((event.target.value || undefined) as typeof thinkingLevel)}>
           {model === GEMINI_4_LIVE && <option value="">{ja ? "高速" : "Fast"}</option>}
@@ -140,17 +129,15 @@ export function LiveConversation({ provider, systemPrompt, messages, fileContext
         </select></label>
       </div>
       <p className="mb-3 text-xs text-gray-500">{ja ? `${provider === "gemini" ? "Gemini" : "OpenAI"}の保存済みAPIキーを一般設定でロック解除してから開始してください。` : `Unlock your saved ${provider === "gemini" ? "Gemini" : "OpenAI"} API key in General settings before starting.`}</p>
-      {!translating && <>
-        <label className="mb-3 text-sm"><input type="checkbox" checked={includeContext} disabled={state !== "idle"} onChange={(event) => setIncludeContext(event.target.checked)} className="mr-2" />{ja ? "現在のチャットを会話の背景として使う" : "Use the current chat as conversation context"}</label>
-        <label className="mt-3 mb-2 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={fileAccess} disabled={state !== "idle"} onChange={event => setFileAccess(event.target.checked)} />{ja ? "ファイルを参照・検索する" : "Read and search files"}</label>
-        {fileAccess && <p className="mb-2 text-xs text-gray-500">{fileContext.currentFile ? (ja ? `現在のファイル：${fileContext.currentFile.name}` : `Current file: ${fileContext.currentFile.name}`) : (ja ? "ファイル名や内容を話しかけて検索できます。" : "Ask to find a file by its name or content.")}</p>}
-        {provider === "gemini" && searchSupported && <label className="mb-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={webSearch} disabled={state !== "idle" || searchTranscript.length > 0} onChange={event => setWebSearch(event.target.checked)} />
-          {ja ? "ウェブ検索（Google）" : "Web search (Google)"}</label>}
-        {allowWriting && <label className="mb-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={writeAccess} disabled={state !== "idle"} onChange={event => setWriteAccess(event.target.checked)} />
-          {ja ? "Markdown ノートの作成・追記を許可する" : "Allow creating and appending Markdown notes"}</label>}
-        {ragSettings && Object.values(ragSettings).some(setting => setting.storeId) && <label className="mb-3 block text-sm">RAG<select value={ragName} disabled={state !== "idle"} onChange={event => setRagName(event.target.value)} className="mt-1 min-h-11 w-full rounded border bg-transparent p-1"><option value="">{ja ? "使用しない" : "Do not use"}</option>{Object.entries(ragSettings).filter(([, setting]) => setting.storeId).map(([name]) => <option key={name} value={name}>{ragSettingDisplayName(name)}</option>)}</select></label>}
-      </>}
-      <p className="mb-3 text-xs text-gray-500">{!translating && webSearch ? (ja ? "検索を有効にした会話のテキストはこの画面でのみ表示します。" : "Search-enabled transcripts are shown only in this call.") : (ja ? "終了時に会話をチャット履歴へ保存します。" : "The conversation is saved to chat history when you finish.")}</p>
+      <label className="mb-3 text-sm"><input type="checkbox" checked={includeContext} disabled={state !== "idle"} onChange={(event) => setIncludeContext(event.target.checked)} className="mr-2" />{ja ? "現在のチャットを会話の背景として使う" : "Use the current chat as conversation context"}</label>
+      <label className="mt-3 mb-2 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={fileAccess} disabled={state !== "idle"} onChange={event => setFileAccess(event.target.checked)} />{ja ? "ファイルを参照・検索する" : "Read and search files"}</label>
+      {fileAccess && <p className="mb-2 text-xs text-gray-500">{fileContext.currentFile ? (ja ? `現在のファイル：${fileContext.currentFile.name}` : `Current file: ${fileContext.currentFile.name}`) : (ja ? "ファイル名や内容を話しかけて検索できます。" : "Ask to find a file by its name or content.")}</p>}
+      {provider === "gemini" && searchSupported && <label className="mb-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={webSearch} disabled={state !== "idle" || searchTranscript.length > 0} onChange={event => setWebSearch(event.target.checked)} />
+        {ja ? "ウェブ検索（Google）" : "Web search (Google)"}</label>}
+      {allowWriting && <label className="mb-3 flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={writeAccess} disabled={state !== "idle"} onChange={event => setWriteAccess(event.target.checked)} />
+        {ja ? "Markdown ノートの作成・追記を許可する" : "Allow creating and appending Markdown notes"}</label>}
+      {ragSettings && Object.values(ragSettings).some(setting => setting.storeId) && <label className="mb-3 block text-sm">RAG<select value={ragName} disabled={state !== "idle"} onChange={event => setRagName(event.target.value)} className="mt-1 min-h-11 w-full rounded border bg-transparent p-1"><option value="">{ja ? "使用しない" : "Do not use"}</option>{Object.entries(ragSettings).filter(([, setting]) => setting.storeId).map(([name]) => <option key={name} value={name}>{ragSettingDisplayName(name)}</option>)}</select></label>}
+      <p className="mb-3 text-xs text-gray-500">{webSearch ? (ja ? "検索を有効にした会話のテキストはこの画面でのみ表示します。" : "Search-enabled transcripts are shown only in this call.") : (ja ? "終了時に会話をチャット履歴へ保存します。" : "The conversation is saved to chat history when you finish.")}</p>
       <p role="status" className="mb-3 text-sm">{state === "connecting" ? (ja ? "接続中…" : "Connecting…") : state === "connected" ? (ja ? "会話中" : "Connected") : (ja ? "停止中" : "Stopped")}</p>
       {error && <p role="alert" className="mb-3 text-sm text-red-600">{error}</p>}
       {toolStatus && <p role="status" className="mb-3 text-sm text-blue-600">{toolStatus === "write" ? (ja ? "ノートを保存中…" : "Saving note…") : toolStatus === "RAG" ? (ja ? "RAGを検索中…" : "Searching RAG…") : toolStatus === "search" ? (ja ? "ファイルを検索中…" : "Searching files…") : (ja ? "ファイルを参照中…" : "Reading file…")}</p>}
@@ -161,14 +148,6 @@ export function LiveConversation({ provider, systemPrompt, messages, fileContext
       <div className="flex shrink-0 flex-wrap gap-3 pt-2 pb-[env(safe-area-inset-bottom)]">
         {state === "idle" && (transcriptRef.current.length > 0 || searchTranscript.length > 0) ? <button type="button" onClick={close} className="min-h-11 rounded bg-blue-600 px-4 py-2 text-white">{ja ? "チャットへ戻る" : "Return to chat"}</button> : state === "idle" ? <button type="button" onClick={() => {
           setError(""); setMuted(false);
-          if (translating) {
-            searchCall.current = false;
-            toolRunnerRef.current = null;
-            void sessionRef.current?.start({
-              model, voice, language, microphoneId: microphone, targetLanguageCode: targetLanguage, instructions: "",
-            });
-            return;
-          }
           searchCall.current = provider === "gemini" && searchSupported && webSearch;
           const context = includeContext ? messages.slice(-20).map((item) => `${item.role}: ${item.content}`).join("\n").slice(-40_000) : "";
           const setting = ragSettings?.[ragName];

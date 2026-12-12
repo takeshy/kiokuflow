@@ -35,7 +35,6 @@ test("Gemini Live uses the selected language by default and respects the system 
   for (const language of ["ja", "en"] as const) {
     const instructions = "Speak in Spanish with a friendly tone.\n\nPrior text conversation for context:\nassistant: Hola!";
     const setup = geminiLiveSetup({ ...body, language, instructions });
-    assert.ok(setup.systemInstruction);
     const prompt = setup.systemInstruction.parts[0].text;
     assert.ok(prompt.startsWith(instructions + "\n\n"));
     const speakingRules = prompt.slice(instructions.length);
@@ -53,7 +52,7 @@ test("Gemini Live uses the selected language by default and respects the system 
       assert.match(speakingRules, /Do not imitate/);
       assert.match(speakingRules, /clarification in the conversation's language/);
     }
-    assert.ok(geminiLiveSetup({ ...body, language, instructions: "" }).systemInstruction?.parts[0].text.trim());
+    assert.ok(geminiLiveSetup({ ...body, language, instructions: "" }).systemInstruction.parts[0].text.trim());
   }
 });
 
@@ -62,7 +61,7 @@ test("Gemini Live rejects locked sessions, organization mounts and invalid model
   for (const [patch, status] of [[{ geminiApiKey: "" }, 401], [{ currentProjectId: "project" }, 403], [{ rootFolderId: undefined }, 403]] as const) {
     const response = await action(args(await request(body, patch))); assert.equal(response.status, status);
   }
-  for (const patch of [{ model: "gemini-3.8-pro" }, { voice: "marin" }, { language: "unknown" }, { instructions: "x".repeat(100_001) }]) assert.equal((await action(args(await request({ ...body, ...patch })))).status, 400);
+  for (const patch of [{ model: "gemini-4-live-translate" }, { model: "gemini-3.8-pro" }, { voice: "marin" }, { language: "unknown" }, { instructions: "x".repeat(100_001) }]) assert.equal((await action(args(await request({ ...body, ...patch })))).status, 400);
   await assert.rejects(action(args(await request(body, {}, "https://attacker.invalid"))), error => error instanceof Response && error.status === 403);
 });
 
@@ -103,22 +102,4 @@ test("Gemini 4 Live defaults to fast responses and enables non-blocking tools wh
   const setup = geminiLiveSetup({ ...options, thinkingLevel: "HIGH" });
   assert.deepEqual(setup.generationConfig.thinkingConfig, { thinkingLevel: "HIGH" });
   assert.match(JSON.stringify(setup.tools), /"behavior":"NON_BLOCKING"/);
-});
-
-test("Live Translate locks the selected target language and omits conversation settings", async t => {
-  const options = { ...body, model: "gemini-4-live-translate", language: "ja" as const,
-    targetLanguageCode: "pt-BR", fileAccess: true, webSearch: true, thinkingLevel: "HIGH" as const };
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
-    const setup = JSON.parse(String(init?.body)).bidiGenerateContentSetup;
-    assert.deepEqual(setup, geminiLiveSetup(options));
-    assert.deepEqual(setup.generationConfig.translationConfig, { targetLanguageCode: "pt-BR" });
-    assert.ok(setup.inputAudioTranscription && setup.outputAudioTranscription);
-    assert.equal(setup.systemInstruction, undefined);
-    assert.equal(setup.tools, undefined);
-    assert.equal(setup.contextWindowCompression, undefined);
-    assert.equal(setup.generationConfig.thinkingConfig, undefined);
-    return Response.json({ name: "auth_tokens/translation" });
-  });
-  assert.equal((await action(args(await request(options)))).status, 200);
-  assert.equal((await action(args(await request({ ...options, targetLanguageCode: "invalid" })))).status, 400);
 });
