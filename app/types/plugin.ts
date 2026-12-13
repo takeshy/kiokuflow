@@ -119,6 +119,8 @@ export interface PluginAPI {
       content: string | ArrayBuffer
     ): Promise<{ id: string; name: string }>;
     updateFile(fileId: string, content: string | ArrayBuffer): Promise<void>;
+    /** Move an existing file only if its path still matches and the destination is free. */
+    moveFile?(fileId: string, from: string, to: string): Promise<{ id: string; name: string }>;
     rebuildTree(): Promise<void>;
   };
 

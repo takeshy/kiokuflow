@@ -229,7 +229,7 @@ unsubscribe();
 
 #### Google Drive
 
-All drive operations are local-first — reads come from the IndexedDB cache (with server fallback on cache miss), and writes update the local cache and edit history. Changes are synced to Google Drive when the user pushes.
+All drive operations are local-first — reads come from the IndexedDB cache (with server fallback on cache miss), and writes update the local cache and edit history. Content changes sync to Google Drive when the user pushes. Moving a file already on Drive requires a connection and updates its remote path immediately.
 
 ```typescript
 // Read a file
@@ -254,6 +254,12 @@ await api.drive.updateFile(fileId, "new content");
 
 // Update a file (binary — updated locally, push to sync to Drive)
 await api.drive.updateFile(fileId, arrayBuffer);
+
+// Move a file after the user chooses to do so. The source path must still
+// match and the destination must be free. Use the returned ID for later edits.
+if (api.drive.moveFile) {
+  const moved = await api.drive.moveFile(fileId, "photo.png", "archive/photo.png");
+}
 
 // Rebuild the file tree from Drive
 await api.drive.rebuildTree();

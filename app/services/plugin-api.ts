@@ -242,6 +242,42 @@ export function createPluginAPI(
         );
       },
 
+      async moveFile(fileId: string, from: string, to: string) {
+        for (const path of [from, to]) {
+          if (!path || path.includes("\\") || path.split("/").some(part => !part || part === "." || part === "..")) {
+            throw new Error("Invalid file path");
+          }
+          assertPluginPathAllowed(path);
+        }
+        const { getCachedRemoteMeta, getCachedFile, activeProjectMountKey, setCachedRemoteMeta } =
+          await import("~/services/indexeddb-cache");
+        const { renameFileLocal } = await import("~/services/drive-local");
+        const mount = activeProjectMountKey();
+        const [meta, cached] = await Promise.all([getCachedRemoteMeta(), getCachedFile(fileId)]);
+        if (!meta || meta.files[fileId]?.name !== from || (cached?.fileName && cached.fileName !== from)
+          || activeProjectMountKey() !== mount) {
+          throw new Error("The source file has changed");
+        }
+        if (from === to) return { id: fileId, name: from };
+        if (Object.values(meta.files).some(file => file.name === to)) {
+          throw new Error("The destination already exists");
+        }
+        await renameFileLocal(fileId, to);
+        // Project mounts use paths as IDs. Drive IDs stay stable through a rename.
+        if (mount && activeProjectMountKey() === mount) {
+          const current = await getCachedRemoteMeta();
+          if (current) {
+            current.files[to] = { ...meta.files[fileId], name: to };
+            delete current.files[fileId];
+            await setCachedRemoteMeta(current);
+          }
+        }
+        if ((mount || fileId.startsWith("new:")) && typeof window !== "undefined") {
+          window.dispatchEvent(new Event("tree-meta-updated"));
+        }
+        return { id: mount ? to : fileId, name: to };
+      },
+
       async rebuildTree() {
         const res = await fetch("/api/sync", {
           method: "POST",
