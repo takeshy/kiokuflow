@@ -1102,7 +1102,7 @@ export function DriveFileTree({
             // Multi-drag: set selected IDs
             e.dataTransfer.setData("application/x-tree-node-ids", JSON.stringify([...selectedIds]));
             setStorageDragPayload(e, [...selectedIds]);
-            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.effectAllowed = "copyMove";
             setDraggingItem({ id: item.id, parentId });
             // Custom drag ghost with count badge
             const ghost = document.createElement("div");
@@ -1117,7 +1117,7 @@ export function DriveFileTree({
             e.dataTransfer.setData("application/x-tree-node-id", item.id);
             e.dataTransfer.setData("application/x-tree-node-parent", parentId);
             setStorageDragPayload(e, [item.id]);
-            e.dataTransfer.effectAllowed = "move";
+            e.dataTransfer.effectAllowed = "copyMove";
             setDraggingItem({ id: item.id, parentId });
           }
           document.body.classList.add("tree-dragging");

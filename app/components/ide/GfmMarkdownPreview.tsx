@@ -6,7 +6,7 @@ import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import { WikiEmbed } from "~/components/editor/WikiEmbed";
 import { useI18n } from "~/i18n/context";
 import { slugifyHeading } from "~/utils/wiki-subpath";
-import { isLocalDocumentHref, localHrefHeading, resolveLocalHrefFile } from "~/utils/wiki-links";
+import { isLocalDocumentHref, localHrefHeading, resolveLocalHrefFile, resolveWikiTarget } from "~/utils/wiki-links";
 import type { FileListItem } from "~/contexts/EditorContext";
 
 /** Recursively extract plain text from react-markdown children. */
@@ -208,6 +208,7 @@ function GfmMarkdownPreview({
   onMissingWikiLinkClick,
   openLinksInNewTab = false,
   scrollTables = false,
+  embedTrail,
 }: {
   content: string;
   fileList?: FileListItem[];
@@ -216,6 +217,7 @@ function GfmMarkdownPreview({
   onMissingWikiLinkClick?: (target: string) => void;
   openLinksInNewTab?: boolean;
   scrollTables?: boolean;
+  embedTrail?: string[];
 }) {
   const { t } = useI18n();
   const processedContent = useMemo(() => (
@@ -231,9 +233,10 @@ function GfmMarkdownPreview({
         img({ src, ...props }) {
           if (typeof src === "string" && src.startsWith("__embed__") && fileList) {
             const spec = decodeURIComponent(src.slice("__embed__".length));
-            return <WikiEmbed spec={spec} fileList={fileList} t={t} />;
+            return <WikiEmbed spec={spec} fileList={fileList} t={t} trail={embedTrail} onWikiLinkClick={onWikiLinkClick} />;
           }
-          return <img src={src} {...props} />;
+          const size = props.alt?.trim().match(/^(\d+)(?:x(\d+))?$/);
+          return <img src={src} width={size?.[1]} height={size?.[2]} {...props} />;
         },
         h1: ({ children }) => <h1 id={slugifyHeading(nodeText(children))}>{children}</h1>,
         h2: ({ children }) => <h2 id={slugifyHeading(nodeText(children))}>{children}</h2>,
@@ -258,18 +261,10 @@ function GfmMarkdownPreview({
                 </a>
               );
             }
-            const lowerFileName = fileName.toLowerCase();
-            const lowerNoExt = lowerFileName.replace(/\.md$/i, "");
-            const file = fileList.find((f) => {
-              const name = f.name.toLowerCase();
-              const path = f.path.toLowerCase();
-              return (
-                name === lowerFileName ||
-                name.replace(/\.md$/i, "") === lowerNoExt ||
-                path === lowerFileName ||
-                path.replace(/\.md$/i, "") === lowerNoExt
-              );
-            });
+            const file = resolveWikiTarget(fileList, fileName);
+            if (file === null) {
+              return <span title={t("wikiPreview.ambiguous")} className="underline decoration-dotted">{children}</span>;
+            }
             return (
               <a
                 href="#"

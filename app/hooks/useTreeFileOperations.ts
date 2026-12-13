@@ -10,12 +10,12 @@ import {
   renameCachedFile,
   deleteEditHistoryEntry,
   bulkRemoveLocalSyncMetaEntries,
-  getAllCachedFiles,
   queuePendingDeletion,
   type CachedTreeNode,
   type CachedRemoteMeta,
 } from "~/services/indexeddb-cache";
 import { decryptFileContent, isEncryptedFile } from "~/services/crypto-core";
+import { trackWikiRenames } from "~/services/wiki-rename";
 import { cryptoCache } from "~/services/crypto-cache";
 import {
   migrateNewFileId,
@@ -26,29 +26,6 @@ import {
 } from "~/utils/file-tree-operations";
 import { findFullFileName, findNodeById, collectFileIds } from "~/utils/tree-helpers";
 import type { TranslationStrings } from "~/i18n/translations";
-
-async function updateWikiLinksInCache(oldBaseName: string, newBaseName: string): Promise<void> {
-  const allFiles = await getAllCachedFiles();
-  const mdFiles = allFiles.filter((f) => f.fileName?.toLowerCase().endsWith(".md") && !f.encoding);
-  await Promise.all(
-    mdFiles.map(async (f) => {
-      if (!f.content?.includes("[[")) return;
-      const escaped = oldBaseName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      const pattern = new RegExp(
-        `\\[\\[(${escaped}(?:\\.md)?)(#[^\\]|]*)?(?:\\|([^\\]]*))?\\]\\]`,
-        "gi"
-      );
-      const newContent = f.content.replace(pattern, (_, _name, heading, display) => {
-        const h = heading || "";
-        const d = display ? `|${display}` : "";
-        return `[[${newBaseName}${h}${d}]]`;
-      });
-      if (newContent !== f.content) {
-        await setCachedFile({ ...f, content: newContent });
-      }
-    })
-  );
-}
 
 /**
  * Bulk-delete a set of fileIds, handling local-only (new:*) and remote files.
@@ -193,6 +170,7 @@ export function useTreeFileOperations({
     async (item: CachedTreeNode, newName: string) => {
       const trimmed = newName.trim();
       if (!trimmed || trimmed === item.name) return;
+      const links = trackWikiRenames(treeItems, t);
 
       if (!item.isFolder && item.id.startsWith("new:")) {
         const oldFullName = item.id.slice("new:".length);
@@ -213,11 +191,8 @@ export function useTreeFileOperations({
         if (activeFileId === item.id) {
           onSelectFile(newTempId, trimmed, item.mimeType);
         }
-        if (item.name.toLowerCase().endsWith(".md") || trimmed.toLowerCase().endsWith(".md")) {
-          const oldBase = item.name.replace(/\.md$/i, "");
-          const newBase = trimmed.replace(/\.md$/i, "");
-          await updateWikiLinksInCache(oldBase, newBase);
-        }
+        links.add(item.id, newFullName);
+        await links.apply();
         return;
       }
 
@@ -256,6 +231,7 @@ export function useTreeFileOperations({
             const newFullName = newPrefix + fullName.slice(oldPrefix.length);
             const newTempId = `new:${newFullName}`;
             await migrateNewFileId(fid, newTempId, newFullName);
+            links.add(fid, newFullName);
             if (activeFileId === fid) {
               const baseName = newFullName.split("/").pop() || newFullName;
               const node = findNodeById(fid, treeItems);
@@ -276,19 +252,7 @@ export function useTreeFileOperations({
               if (failedSet.size > 0) alert(t("contextMenu.renameFailed"));
               const succeeded = remoteFiles.filter((rf) => !failedSet.has(rf.fileId));
               await Promise.all(succeeded.map((rf) => renameCachedFile(rf.fileId, rf.name)));
-              // Update wiki links for renamed .md files
-              for (const rf of succeeded) {
-                const oldName = findNodeById(rf.fileId, treeItems)?.name;
-                if (oldName?.toLowerCase().endsWith(".md")) {
-                  const newFileName = rf.name.split("/").pop() || rf.name;
-                  if (newFileName) {
-                    await updateWikiLinksInCache(
-                      oldName.replace(/\.md$/i, ""),
-                      newFileName.replace(/\.md$/i, "")
-                    );
-                  }
-                }
-              }
+              for (const rf of succeeded) links.add(rf.fileId, rf.name);
               if (data.meta) lastMeta = data.meta;
             } else {
               alert(t("contextMenu.renameFailed"));
@@ -304,6 +268,7 @@ export function useTreeFileOperations({
           alert(t("contextMenu.renameFailed"));
         } finally {
           clearBusy(fileIds);
+          await links.apply();
         }
         return;
       }
@@ -335,12 +300,7 @@ export function useTreeFileOperations({
             if (activeFileId === item.id) {
               onSelectFile(item.id, trimmed, item.mimeType);
             }
-            if (item.name.toLowerCase().endsWith(".md")) {
-              await updateWikiLinksInCache(
-                item.name.replace(/\.md$/i, ""),
-                trimmed.replace(/\.md$/i, "")
-              );
-            }
+            links.add(item.id, newFullName);
           }
           if (data.meta) {
             await updateTreeFromMeta(data.meta);
@@ -354,6 +314,7 @@ export function useTreeFileOperations({
         alert(t("contextMenu.renameFailed"));
       } finally {
         clearBusy([item.id]);
+        await links.apply();
       }
     },
     [fetchAndCacheTree, updateTreeFromMeta, t, treeItems, setBusy, clearBusy, activeFileId, onSelectFile, setTreeItems]

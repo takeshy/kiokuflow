@@ -58,3 +58,30 @@ export function extractMarkdownSubpath(content: string, subpath?: string): strin
   }
   return lines.slice(headingIndex, end).join("\n").trim();
 }
+
+/** Parse an embed spec `target#subpath|640x480` into its parts. */
+export function parseEmbedSpec(spec: string): {
+  target: string;
+  subpath?: string;
+  page?: number;
+  width?: number;
+  height?: number;
+} {
+  const pipe = spec.lastIndexOf("|");
+  const beforePipe = pipe >= 0 ? spec.slice(0, pipe) : spec;
+  const display = pipe >= 0 ? spec.slice(pipe + 1).trim() : "";
+  const hash = beforePipe.indexOf("#");
+  const target = (hash >= 0 ? beforePipe.slice(0, hash) : beforePipe).trim();
+  const subpath = hash >= 0 ? beforePipe.slice(hash + 1).trim() : undefined;
+  const size = display.match(/^(\d+)(?:x(\d+))?$/);
+  const params = new URLSearchParams(subpath?.replaceAll("#", "&"));
+  const page = Number(params.get("page"));
+  const height = Number(params.get("height"));
+  return {
+    target,
+    subpath: subpath || undefined,
+    width: size ? Number(size[1]) : undefined,
+    page: Number.isSafeInteger(page) && page > 0 ? page : undefined,
+    height: Number.isSafeInteger(height) && height > 0 ? height : size?.[2] ? Number(size[2]) : undefined,
+  };
+}

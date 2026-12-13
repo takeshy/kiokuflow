@@ -2,28 +2,11 @@ import { useEffect, useState } from "react";
 import { getCachedFile } from "~/services/indexeddb-cache";
 import { parseFrontmatter } from "~/components/editor/FrontmatterEditor";
 import { extractMarkdownSubpath, splitSubpath } from "~/utils/wiki-subpath";
+import { resolveWikiTarget } from "~/utils/wiki-links";
 import type { FileListItem } from "~/contexts/EditorContext";
 import type { TranslationStrings } from "~/i18n/translations";
 
 const PREVIEW_MAX_CHARS = 280;
-
-/** Resolve a wiki-link target (without its `|display`) to a file in the list. */
-export function resolveWikiTarget(fileList: FileListItem[], target: string): FileListItem | undefined {
-  const name = target.split("#")[0].trim();
-  if (!name) return undefined;
-  const lower = name.toLowerCase();
-  const noExt = lower.replace(/\.md$/i, "");
-  return fileList.find((f) => {
-    const fn = f.name.toLowerCase();
-    const fp = f.path.toLowerCase();
-    return (
-      fn === lower ||
-      fn.replace(/\.md$/i, "") === noExt ||
-      fp === lower ||
-      fp.replace(/\.md$/i, "") === noExt
-    );
-  });
-}
 
 /**
  * Preview body shown inside wysimark-lite's internal-link dialog.
@@ -62,7 +45,7 @@ export function WikiLinkPreview({
   }, [file, subpath]);
 
   if (!file) {
-    return <span style={{ fontStyle: "italic" }}>{t("wikiPreview.notFound")}</span>;
+    return <span style={{ fontStyle: "italic" }}>{t(file === null ? "wikiPreview.ambiguous" : "wikiPreview.notFound")}</span>;
   }
   if (snippet === null) {
     return <span>…</span>;

@@ -102,3 +102,56 @@ export function resolveLocalHrefFile(
     });
   });
 }
+
+function wikiKey(value: string): string {
+  return value.trim().replace(/\.md$/i, "").toLowerCase();
+}
+
+// Keep duplicate names distinguishable from missing notes. In particular, an
+// ambiguous Timeline link must never trigger "create missing note".
+type WikiIndex = Map<string, FileListItem | null>;
+const indexes = new WeakMap<FileListItem[], WikiIndex>();
+
+function wikiIndex(files: FileListItem[]): WikiIndex {
+  const cached = indexes.get(files);
+  if (cached) return cached;
+  const index: WikiIndex = new Map();
+  for (const file of files) {
+    const path = wikiKey(file.path || file.name);
+    const name = wikiKey(file.name);
+    for (const key of [name, path.includes("/") ? path : "./" + path]) {
+      index.set(key, index.has(key) ? null : file);
+    }
+  }
+  indexes.set(files, index);
+  return index;
+}
+
+export function resolveWikiTarget(files: FileListItem[], target: string): FileListItem | null | undefined {
+  const key = wikiKey(target.split("#")[0]);
+  return key ? wikiIndex(files).get(key) : undefined;
+}
+
+export function wikiTargetForFile(files: FileListItem[], file: FileListItem, keepExtension = false): string {
+  let target = file.name;
+  if (resolveWikiTarget(files, file.name)?.id !== file.id) {
+    target = file.path.includes("/") ? file.path : "./" + file.name;
+  }
+  return keepExtension ? target : target.replace(/\.md$/i, "");
+}
+
+export function wikiEmbedsFromDrop(files: FileListItem[], data: Pick<DataTransfer, "getData">): string {
+  const multiple = data.getData("application/x-tree-node-ids");
+  let ids: unknown;
+  try {
+    ids = multiple ? JSON.parse(multiple) : [data.getData("application/x-tree-node-id")];
+  } catch {
+    return "";
+  }
+  if (!Array.isArray(ids)) return "";
+  const byId = new Map(files.map(file => [file.id, file]));
+  return ids.flatMap(id => {
+    const file = byId.get(id);
+    return file ? [`![[${wikiTargetForFile(files, file)}]]`] : [];
+  }).join("\n");
+}

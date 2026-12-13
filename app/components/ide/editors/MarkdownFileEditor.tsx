@@ -14,7 +14,8 @@ import { useTempEditConfirm } from "~/hooks/useTempEditConfirm";
 import { TempEditUrlDialog } from "~/components/shared/TempEditUrlDialog";
 import { TempDiffModal } from "../TempDiffModal";
 import { FrontmatterEditor, parseFrontmatter, serializeFrontmatter } from "~/components/editor/FrontmatterEditor";
-import { WikiLinkPreview, resolveWikiTarget } from "~/components/editor/WikiLinkPreview";
+import { resolveWikiTarget, wikiTargetForFile, wikiEmbedsFromDrop } from "~/utils/wiki-links";
+import { WikiLinkPreview } from "~/components/editor/WikiLinkPreview";
 import { WikiEmbed } from "~/components/editor/WikiEmbed";
 import { splitSubpath, slugifyHeading } from "~/utils/wiki-subpath";
 
@@ -511,6 +512,7 @@ export function MarkdownFileEditor({
       const headingSlug = subpath && !subpath.startsWith("^") ? slugifyHeading(subpath) : "";
       const targetFile = name ? resolveWikiTarget(editorCtx.fileList, name) : null;
 
+      if (name && !targetFile) return;
       if (targetFile && targetFile.id !== fileId) {
         if (headingSlug) sessionStorage.setItem("pending-wiki-heading", headingSlug);
         else sessionStorage.removeItem("pending-wiki-heading");
@@ -773,6 +775,22 @@ export function MarkdownFileEditor({
                 setShowWikiLinkPicker(true);
               }
             }}
+            onDragOver={(e) => {
+              if (e.dataTransfer.types.some(type => type === "application/x-tree-node-id" || type === "application/x-tree-node-ids")) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+              }
+            }}
+            onDrop={(e) => {
+              const embeds = wikiEmbedsFromDrop(editorCtx.fileList, e.dataTransfer);
+              if (!embeds) return;
+              e.preventDefault();
+              e.stopPropagation();
+              const textarea = e.currentTarget;
+              textarea.setRangeText(embeds, textarea.selectionStart, textarea.selectionEnd, "end");
+              updateContent(textarea.value);
+              textarea.focus();
+            }}
             onSelect={handleSelect}
             onScroll={(event) => setRawScrollTop(event.currentTarget.scrollTop)}
             wrap="off"
@@ -787,8 +805,9 @@ export function MarkdownFileEditor({
               setShowWikiLinkPicker(false);
               setTimeout(() => textareaRef.current?.focus(), 0);
             }}
-            onSelectFile={(_id, name) => {
-              const baseName = name.replace(/\.md$/i, "");
+            onSelectFile={(id, name) => {
+              const file = editorCtx.fileList.find(item => item.id === id);
+              const baseName = file ? wikiTargetForFile(editorCtx.fileList, file) : name;
               const start = wikiLinkStartRef.current;
               const raw = content.replace(/^\u00A0$/gm, "");
               const before = raw.slice(0, start);

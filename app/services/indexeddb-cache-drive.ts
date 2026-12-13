@@ -880,3 +880,29 @@ export async function commitLiveNote(input: {
     tx.onabort = () => reject(tx.error ?? new Error("Note write cancelled"));
   });
 }
+
+/** Commit a cache-only text replacement and its undo record together. */
+export async function replaceCachedNote(
+  fileId: string, path: string, before: string, content: string, canWrite: () => boolean,
+): Promise<boolean> {
+  const db = await getDB();
+  const tx = db.transaction(["files", "editHistory"], "readwrite");
+  const files = tx.objectStore("files"), histories = tx.objectStore("editHistory");
+  const fileRequest = files.get(fileId), historyRequest = histories.get(fileId);
+  return new Promise((resolve, reject) => {
+    let changed = false;
+    historyRequest.onsuccess = () => {
+      const cached: CachedFile | undefined = fileRequest.result;
+      if (!cached || cached.content !== before || cached.encoding || cached.pendingRemoteFileId ||
+          (cached.fileName && cached.fileName !== path && cached.fileName !== path.split("/").pop()) || !canWrite()) return;
+      const now = new Date();
+      const history: CachedEditHistoryEntry | undefined = historyRequest.result;
+      histories.put({ fileId, filePath: path, diffs: appendRestoreDiff(history?.diffs ?? [], before, content, now.toISOString()) });
+      files.put({ ...cached, content, fileName: path, rawContentBase64: undefined, cachedAt: now.getTime(),
+        frontmatter: parseFrontmatter(content), fmParsedMtime: undefined });
+      changed = true;
+    };
+    tx.oncomplete = () => resolve(changed);
+    tx.onabort = () => reject(tx.error ?? new Error("Note update cancelled"));
+  });
+}

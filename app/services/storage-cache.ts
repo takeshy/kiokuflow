@@ -7,6 +7,8 @@
  * See docs/enterprise.md §5.3.
  */
 
+import { appendRestoreDiff } from "~/utils/edit-history-diff";
+
 const DB_NAME = "gemihub-storage";
 const DB_VERSION = 4;
 
@@ -486,5 +488,27 @@ export async function listEditHistoryForMount(
     return reqPromise(
       index.getAll(IDBKeyRange.only(mountKey)) as IDBRequest<EditHistoryRecord[]>,
     );
+  });
+}
+
+/** Preserve the synced base and revision when rewriting a project note locally. */
+export async function replaceCachedProjectNote(
+  mountKey: string, fileId: string, before: string, content: string, canWrite: () => boolean,
+): Promise<boolean> {
+  return txPromise([STORE_OBJECTS, STORE_EDIT_HISTORY], "readwrite", async (tx, stores) => {
+    const objects = stores[STORE_OBJECTS], histories = stores[STORE_EDIT_HISTORY];
+    const cached: CachedObject | undefined = await reqPromise(objects.get([mountKey, objectPathForCachedFile(mountKey, fileId)]));
+    if (!cached || cached.content !== before || cached.encoding !== "utf-8") return false;
+    const history: EditHistoryRecord | undefined = await reqPromise(histories.get([mountKey, fileId]));
+    if (!canWrite()) return false;
+    const now = new Date();
+    try {
+      histories.put({ mountKey, fileId, filePath: fileId, diffs: appendRestoreDiff(history?.diffs ?? [], before, content, now.toISOString()) });
+      objects.put({ ...cached, content, rawContentBase64: undefined, cachedAt: now.getTime(), dirty: true });
+    } catch (error) {
+      tx.abort();
+      throw error;
+    }
+    return true;
   });
 }

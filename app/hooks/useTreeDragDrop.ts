@@ -10,6 +10,7 @@ import {
   type CachedTreeNode,
   type CachedRemoteMeta,
 } from "~/services/indexeddb-cache";
+import { trackWikiRenames } from "~/services/wiki-rename";
 import { saveLocalEdit } from "~/services/edit-history-local";
 import { STORAGE_DRAG_MIME } from "~/types/storage-drag";
 import { shouldTreatAsBinaryFile } from "~/services/sync-client-utils";
@@ -116,6 +117,7 @@ export function useTreeDragDrop({
         return;
       }
 
+      const links = trackWikiRenames(treeItems, t);
       // Folder move: rename all files under the folder
       if (itemId.startsWith("vfolder:")) {
         const oldFolderPath = getFolderPath(itemId);
@@ -169,6 +171,7 @@ export function useTreeDragDrop({
             const newFullName = newFolderPath ? `${newFolderPath}/${relativePath}` : relativePath;
             const newTempId = `new:${newFullName}`;
             await migrateNewFileId(file.id, newTempId, newFullName);
+            links.add(file.id, newFullName);
             if (activeFileId === file.id) {
               const node = findNodeById(file.id, treeItems);
               onSelectFile(newTempId, relativePath.split("/").pop() || relativePath, node?.mimeType || "text/plain");
@@ -189,11 +192,9 @@ export function useTreeDragDrop({
               const data = await res.json();
               const failedSet = new Set(data.failedFileIds as string[]);
               if (failedSet.size > 0) alert(t("contextMenu.moveFailed"));
-              await Promise.all(
-                remoteFiles
-                  .filter((rf) => !failedSet.has(rf.fileId))
-                  .map((rf) => renameCachedFile(rf.fileId, rf.name))
-              );
+              const succeeded = remoteFiles.filter((rf) => !failedSet.has(rf.fileId));
+              await Promise.all(succeeded.map((rf) => renameCachedFile(rf.fileId, rf.name)));
+              for (const rf of succeeded) links.add(rf.fileId, rf.name);
               if (data.meta) lastMeta = data.meta;
             } else {
               alert(t("contextMenu.moveFailed"));
@@ -217,6 +218,7 @@ export function useTreeDragDrop({
           alert(t("contextMenu.moveFailed"));
         } finally {
           clearBusy(fileIds);
+          await links.apply();
         }
         return;
       }
@@ -242,6 +244,7 @@ export function useTreeDragDrop({
           // Local-only file: migrate to new ID reflecting the new path
           const newTempId = `new:${newFullName}`;
           await migrateNewFileId(itemId, newTempId, newFullName);
+          links.add(itemId, newFullName);
           if (newParentId !== rootFolderId) {
             setExpandedFolders((prev) => new Set(prev).add(newParentId));
           }
@@ -273,6 +276,7 @@ export function useTreeDragDrop({
               alert(t("contextMenu.moveFailed"));
             } else {
               await renameCachedFile(itemId, newFullName);
+              links.add(itemId, newFullName);
             }
             if (data.meta) {
               await updateTreeFromMeta(data.meta);
@@ -287,6 +291,7 @@ export function useTreeDragDrop({
         alert(t("contextMenu.moveFailed"));
       } finally {
         clearBusy([itemId]);
+        await links.apply();
       }
     },
     [treeItems, rootFolderId, fetchAndCacheTree, updateTreeFromMeta, setBusy, clearBusy, t, activeFileId, onSelectFile, setTreeItems, setExpandedFolders]
@@ -294,6 +299,7 @@ export function useTreeDragDrop({
 
   const handleMoveMultipleItems = useCallback(
     async (itemIds: string[], newParentId: string) => {
+      const links = trackWikiRenames(treeItems, t);
       // Filter out folders — only move files
       const fileIds = itemIds.filter((id) => !id.startsWith("vfolder:"));
       if (fileIds.length === 0) return;
@@ -334,6 +340,7 @@ export function useTreeDragDrop({
           const newFullName = newFolderPath ? `${newFolderPath}/${file.baseName}` : file.baseName;
           const newTempId = `new:${newFullName}`;
           await migrateNewFileId(file.id, newTempId, newFullName);
+          links.add(file.id, newFullName);
           if (activeFileId === file.id) {
             const node = findNodeById(file.id, treeItems);
             onSelectFile(newTempId, file.baseName, node?.mimeType || "text/plain");
@@ -355,11 +362,9 @@ export function useTreeDragDrop({
             const data = await res.json();
             const failedSet = new Set(data.failedFileIds as string[]);
             if (failedSet.size > 0) alert(t("contextMenu.moveFailed"));
-            await Promise.all(
-              remoteFiles
-                .filter((rf) => !failedSet.has(rf.fileId))
-                .map((rf) => renameCachedFile(rf.fileId, rf.name))
-            );
+            const succeeded = remoteFiles.filter((rf) => !failedSet.has(rf.fileId));
+            await Promise.all(succeeded.map((rf) => renameCachedFile(rf.fileId, rf.name)));
+            for (const rf of succeeded) links.add(rf.fileId, rf.name);
             if (data.meta) lastMeta = data.meta;
           } else {
             alert(t("contextMenu.moveFailed"));
@@ -378,6 +383,7 @@ export function useTreeDragDrop({
         alert(t("contextMenu.moveFailed"));
       } finally {
         clearBusy(allIds);
+        await links.apply();
       }
     },
     [treeItems, rootFolderId, fetchAndCacheTree, updateTreeFromMeta, setBusy, clearBusy, t, activeFileId, onSelectFile, setExpandedFolders]

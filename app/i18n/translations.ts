@@ -749,6 +749,7 @@ export interface TranslationStrings {
   "contextMenu.publishFailed": string;
   "contextMenu.unpublishFailed": string;
   "contextMenu.renameFailed": string;
+  "contextMenu.wikiUpdateSkipped": string;
   "contextMenu.bulkRenameConfirm": string;
   "contextMenu.bulkMoveConfirm": string;
   "contextMenu.duplicateFailed": string;
@@ -1471,6 +1472,7 @@ export interface TranslationStrings {
   "frontmatter.properties": string;
   "frontmatter.addProperty": string;
   "frontmatter.addProperties": string;
+  "wikiPreview.ambiguous": string;
   "wikiPreview.notFound": string;
   "wikiPreview.empty": string;
   "frontmatter.propertyType": string;
@@ -2289,6 +2291,7 @@ const en: TranslationStrings = {
   "contextMenu.publishFailed": "Failed to publish file.",
   "contextMenu.unpublishFailed": "Failed to unpublish file.",
   "contextMenu.renameFailed": "Failed to rename.",
+  "contextMenu.wikiUpdateSkipped": "Some wiki links could not be updated. Check these notes after saving your changes.",
   "contextMenu.bulkRenameConfirm": "Rename {count} files on Drive?",
   "contextMenu.bulkMoveConfirm": "Move {count} files on Drive?",
   "contextMenu.duplicateFailed": "Failed to duplicate.",
@@ -3011,6 +3014,7 @@ const en: TranslationStrings = {
   "frontmatter.properties": "Properties",
   "frontmatter.addProperty": "Add property",
   "frontmatter.addProperties": "Add properties",
+  "wikiPreview.ambiguous": "Use the folder path to distinguish files with the same name",
   "wikiPreview.notFound": "File not found",
   "wikiPreview.empty": "(empty file)",
   "frontmatter.propertyType": "Property type",
@@ -3829,6 +3833,7 @@ const ja: TranslationStrings = {
   "contextMenu.publishFailed": "ファイルの公開に失敗しました。",
   "contextMenu.unpublishFailed": "公開の解除に失敗しました。",
   "contextMenu.renameFailed": "名前の変更に失敗しました。",
+  "contextMenu.wikiUpdateSkipped": "一部の Wiki リンクを更新できませんでした。編集中の内容を保存してから、以下のノートを確認してください。",
   "contextMenu.bulkRenameConfirm": "{count}件のファイルをDriveでリネームしますか？",
   "contextMenu.bulkMoveConfirm": "{count}件のファイルをDriveで移動しますか？",
   "contextMenu.duplicateFailed": "複製に失敗しました。",
@@ -4551,6 +4556,7 @@ const ja: TranslationStrings = {
   "frontmatter.properties": "プロパティ",
   "frontmatter.addProperty": "プロパティを追加",
   "frontmatter.addProperties": "プロパティを追加",
+  "wikiPreview.ambiguous": "同名のファイルがあるため、フォルダ名を含めて指定してください",
   "wikiPreview.notFound": "ファイルが見つかりません",
   "wikiPreview.empty": "（空のファイル）",
   "frontmatter.propertyType": "プロパティタイプ",

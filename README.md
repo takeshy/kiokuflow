@@ -54,6 +54,8 @@ kiokuflow is offline-first: files are cached in IndexedDB and load instantly, ed
 
 **Editing** — WYSIWYG Markdown editor (wysimark-lite) · Obsidian-compatible JSON Canvas · unified-diff edit history for files and workflows · publish any document to a public URL · encrypted files, chat history, and workflow logs
 
+**Wiki links** — Type `[[` to pick a note or drag files from the tree into raw Markdown to embed them. Use `[[Projects/Plan]]` to distinguish notes with the same name. Renaming or moving files in the tree updates unambiguous links in cached Markdown notes and records the changes in edit history. Preview supports nested notes up to three levels, Canvas diagrams and PDF pages such as `![[report.pdf#page=3]]`.
+
 **Automation** — Visual workflow editor with 26 base node types (plus Sheets nodes on eligible paid plans), browser and server execution, YAML import/export, and live execution logs · AI workflow generation from natural language with streaming diff preview
 
 Add an **AI Decision** (`decision`) node to evaluate text as true/false, a score, a choice, or a probability, or answer multiple questions in one request. It supports result variables and branch routing; batch answers continue to the next node and can be checked with `if`. Choose `gemini-decision-1`, Jev, or OpenRouter using the provider's configured, unlocked API key, independently of your chat/Vertex model. See the [decision node reference](./docs/workflows/workflow_nodes.md#decision) for YAML examples.

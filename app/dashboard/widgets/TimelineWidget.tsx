@@ -7,7 +7,8 @@ import { Bot, ChevronDown, ChevronUp, Code, Image, Loader2, MessageSquare, PenLi
 import GfmMarkdownPreview from "~/components/ide/GfmMarkdownPreview";
 import { QuickOpenDialog } from "~/components/ide/QuickOpenDialog";
 import { WikiEmbed } from "~/components/editor/WikiEmbed";
-import { resolveWikiTarget, WikiLinkPreview } from "~/components/editor/WikiLinkPreview";
+import { resolveWikiTarget, wikiTargetForFile } from "~/utils/wiki-links";
+import { WikiLinkPreview } from "~/components/editor/WikiLinkPreview";
 import { useEditorContext, type FileListItem } from "~/contexts/EditorContext";
 import { useI18n } from "~/i18n/context";
 import { findFileByNameLocal, readFileLocal, saveBinaryFileLocal, writeFileLocal } from "~/services/drive-local";
@@ -1058,10 +1059,8 @@ export default function TimelineWidget({
                     renderInternalLinkPreview={(target) => <WikiLinkPreview target={target} fileList={previewFileList} t={t} />}
                     renderInternalEmbed={(spec) => <WikiEmbed spec={spec} fileList={previewFileList} t={t} />}
                     onInternalLinkClick={(target) => {
-                      const file = previewFileList.find((f) => {
-                        const targetPath = wikiTargetPath(target).toLowerCase();
-                        return f.path.toLowerCase() === targetPath || f.name.toLowerCase() === targetPath || f.name.replace(/\.md$/i, "").toLowerCase() === target.toLowerCase();
-                      });
+                      const file = resolveWikiTarget(previewFileList, target);
+                      if (file === null) return;
                       if (file) {
                         window.dispatchEvent(new CustomEvent("plugin-select-file", { detail: { fileId: file.id, fileName: file.path, mimeType: "text/markdown" } }));
                       } else {
@@ -1097,8 +1096,9 @@ export default function TimelineWidget({
                     setShowWikiLinkPicker(false);
                     setTimeout(() => textareaRef.current?.focus(), 0);
                   }}
-                  onSelectFile={(_id, fileName) => {
-                    const linkPath = fileName;
+                  onSelectFile={(id, fileName) => {
+                    const file = previewFileList.find(f => f.id === id);
+                    const linkPath = file ? wikiTargetForFile(previewFileList, file, true) : fileName;
                     const start = wikiLinkStartRef.current;
                     const before = draft.slice(0, start);
                     const after = draft.slice(start + 2);
@@ -1388,7 +1388,9 @@ function TimelinePostViewComponent({
                 setShowEditWikiLinkPicker(false);
                 setTimeout(() => editTextareaRef.current?.focus(), 0);
               }}
-              onSelectFile={(_id, fileName) => {
+              onSelectFile={(id, name) => {
+                const file = fileList.find(f => f.id === id);
+                const fileName = file ? wikiTargetForFile(fileList, file, true) : name;
                 const start = editWikiLinkStartRef.current;
                 const before = editDraft.slice(0, start);
                 const after = editDraft.slice(start + 2);

@@ -23,6 +23,10 @@ import {
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
+import {
+  DEFAULT_NODE_WIDTH, DEFAULT_NODE_HEIGHT, parseCanvas, isBackgroundStyle, isEdgeEnd,
+  type CanvasData, type CanvasEdge, type CanvasEdgeSide, type CanvasNode, type CanvasNodeType,
+} from "~/utils/canvas-data";
 import { ICON } from "~/utils/icon-sizes";
 import { addCommitBoundary } from "~/services/edit-history-local";
 import { isEncryptedFile } from "~/services/crypto-core";
@@ -34,8 +38,6 @@ import { TempEditUrlDialog } from "~/components/shared/TempEditUrlDialog";
 import GfmMarkdownPreview from "../GfmMarkdownPreview";
 import { TempDiffModal } from "../TempDiffModal";
 
-const DEFAULT_NODE_WIDTH = 280;
-const DEFAULT_NODE_HEIGHT = 180;
 const MIN_NODE_WIDTH = 160;
 const MIN_NODE_HEIGHT = 90;
 const DEFAULT_COLOR = "";
@@ -50,47 +52,11 @@ const CARD_COLORS: Record<string, { name: string; node: string; border: string; 
   "6": { name: "Purple", node: "bg-purple-50 dark:bg-purple-950/40", border: "border-purple-300 dark:border-purple-800", accent: "bg-purple-500" },
 };
 
-type CanvasNodeType = "text" | "file" | "link" | "group";
-type CanvasEdgeSide = "top" | "right" | "bottom" | "left";
 type CanvasFilePreviewState =
   | { status: "idle" | "loading" }
   | { status: "missing"; path: string }
   | { status: "error"; message: string }
   | { status: "loaded"; fileId: string; name: string; path: string; mimeType: string; content?: string; rawUrl?: string };
-
-interface CanvasNode {
-  id: string;
-  type: CanvasNodeType;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  color?: string;
-  text?: string;
-  file?: string;
-  subpath?: string;
-  url?: string;
-  label?: string;
-  background?: string;
-  backgroundStyle?: "cover" | "ratio" | "repeat";
-}
-
-interface CanvasEdge {
-  id: string;
-  fromNode: string;
-  fromSide?: CanvasEdgeSide;
-  fromEnd?: "none" | "arrow";
-  toNode: string;
-  toSide?: CanvasEdgeSide;
-  toEnd?: "none" | "arrow";
-  color?: string;
-  label?: string;
-}
-
-interface CanvasData {
-  nodes: CanvasNode[];
-  edges: CanvasEdge[];
-}
 
 type NodeMenuState = { nodeId: string; x: number; y: number } | null;
 type EdgeMenuState = { edgeId: string; x: number; y: number } | null;
@@ -100,64 +66,6 @@ type DragState =
   | { type: "pan"; pointerId: number; startClientX: number; startClientY: number; startPanX: number; startPanY: number }
   | { type: "move"; pointerId: number; nodeId: string; startWorldX: number; startWorldY: number; originals: Array<{ id: string; x: number; y: number }> }
   | { type: "resize"; pointerId: number; nodeId: string; startWorldX: number; startWorldY: number; startWidth: number; startHeight: number };
-
-function emptyCanvas(): CanvasData {
-  return { nodes: [], edges: [] };
-}
-
-function parseCanvas(content: string): CanvasData {
-  try {
-    const parsed = JSON.parse(content || "{}");
-    if (!Array.isArray(parsed.nodes) || !Array.isArray(parsed.edges)) return emptyCanvas();
-    return {
-      nodes: parsed.nodes
-        .filter((node: Partial<CanvasNode>) => typeof node.id === "string" && typeof node.x === "number" && typeof node.y === "number")
-        .map((node: Partial<CanvasNode>) => ({
-          id: node.id!,
-          type: node.type === "file" || node.type === "link" || node.type === "group" ? node.type : "text",
-          x: node.x!,
-          y: node.y!,
-          width: typeof node.width === "number" ? node.width : DEFAULT_NODE_WIDTH,
-          height: typeof node.height === "number" ? node.height : DEFAULT_NODE_HEIGHT,
-          color: typeof node.color === "string" ? node.color : undefined,
-          text: typeof node.text === "string" ? node.text : undefined,
-          file: typeof node.file === "string" ? node.file : undefined,
-          subpath: typeof node.subpath === "string" ? node.subpath : undefined,
-          url: typeof node.url === "string" ? node.url : undefined,
-          label: typeof node.label === "string" ? node.label : undefined,
-          background: typeof node.background === "string" ? node.background : undefined,
-          backgroundStyle: isBackgroundStyle(node.backgroundStyle) ? node.backgroundStyle : undefined,
-        })),
-      edges: parsed.edges
-        .filter((edge: Partial<CanvasEdge>) => typeof edge.id === "string" && typeof edge.fromNode === "string" && typeof edge.toNode === "string")
-        .map((edge: Partial<CanvasEdge>) => ({
-          id: edge.id!,
-          fromNode: edge.fromNode!,
-          fromSide: isSide(edge.fromSide) ? edge.fromSide : undefined,
-          fromEnd: isEdgeEnd(edge.fromEnd) ? edge.fromEnd : undefined,
-          toNode: edge.toNode!,
-          toSide: isSide(edge.toSide) ? edge.toSide : undefined,
-          toEnd: isEdgeEnd(edge.toEnd) ? edge.toEnd : undefined,
-          color: typeof edge.color === "string" ? edge.color : undefined,
-          label: typeof edge.label === "string" ? edge.label : undefined,
-        })),
-    };
-  } catch {
-    return emptyCanvas();
-  }
-}
-
-function isSide(value: unknown): value is CanvasEdgeSide {
-  return value === "top" || value === "right" || value === "bottom" || value === "left";
-}
-
-function isEdgeEnd(value: unknown): value is "none" | "arrow" {
-  return value === "none" || value === "arrow";
-}
-
-function isBackgroundStyle(value: unknown): value is "cover" | "ratio" | "repeat" {
-  return value === "cover" || value === "ratio" || value === "repeat";
-}
 
 function serializeCanvas(data: CanvasData): string {
   return `${JSON.stringify({ nodes: data.nodes, edges: data.edges }, null, 2)}\n`;
