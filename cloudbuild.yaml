@@ -32,6 +32,8 @@ steps:
   - --zone=asia-northeast1-b
   - --tunnel-through-iap
   - --ssh-key-file=/tmp/build-ssh
+  # Each build generates a new key. Let OS Login prune it after the deploy.
+  - --ssh-key-expire-after=10m
   - --quiet
   - --command
   - sudo python3 /opt/shared-apps/deploy.py --app gemihub --image ${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/gemini-hub:${COMMIT_SHA}
