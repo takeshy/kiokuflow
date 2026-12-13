@@ -103,6 +103,24 @@ Add an **AI Decision** (`decision`) node to evaluate text as true/false, a score
 
 Google sign-in requests only the non-sensitive `drive.file` scope. Built-in Google Calendar/Gmail integrations and notification emails have been removed. Local calendar notes remain available. Displaying an app name/logo on Google’s consent screen has separate brand-verification requirements.
 
+## AI merge for Markdown and Timeline
+
+When you edit the same note locally and on Google Drive, you can preview a version that keeps both changes.
+
+1. Select **Suggest merge** for the note in the conflict dialog.
+2. Compare the draft with each original and edit it directly if needed.
+3. Select **Use merged version**, review any remaining conflicts, then select **Resolve All**.
+
+![Merge preview showing the meeting time added locally and the request to prepare slides added on Drive](docs/images/merge-en.png)
+
+*This web example uses sample data and a simulated AI response. The draft keeps both “10 AM” from the local note and “Please prepare the slides” from Drive.*
+
+**An AI model is optional.** Sync and manual conflict resolution work without one. When the last synced version is available, kiokuflow can combine changes to separate lines or Timeline posts locally. Only overlapping passages go to the selected model. AI usage charges may apply.
+
+Under **Settings → Sync**, **AI merge for Markdown** defaults to **Review first**. **Automatic** starts when the dialog opens and applies an AI draft only if combining independent insertions reproduces it exactly. **Off** hides the suggestion button. Choose a version manually for encrypted files, missing base revisions, or overlapping edits when AI is unavailable.
+
+**To undo a merge**, restore the pre-merge local version from **Edit history** in the same browser, then push to update Drive. The browser keeps only the latest pre-merge snapshot per file. Clearing site data removes it.
+
 ## Getting Started
 
 The fastest path is the hosted app: **[kiokuflow.net](https://kiokuflow.net)** — sign in with Google, create encryption keys once in **Settings > General** (the common password unlocks the private key; saving API keys needs no password), and register your chosen API key in the leftmost **AI providers** tab. Choose the active provider above its configuration tabs. Kakeratta and Bluesky share **Integrations**; commands and shortcuts share one settings tab.
