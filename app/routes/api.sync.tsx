@@ -36,13 +36,13 @@ import {
 } from "~/services/sync-meta.server";
 import { SETTINGS_FILE_NAME, ENCRYPTED_AUTH_FILE_NAME } from "~/services/sync-diff";
 import { parallelProcess, parallelProcessSettled } from "~/utils/parallel";
-import { saveEdit, saveEditDiff } from "~/services/edit-history.server";
+import { savePushHistory } from "~/services/sync-push-history.server";
 import { handleRagAction } from "~/services/sync-rag.server";
 import { createLogContext, emitLog } from "~/services/logger.server";
 import { findAmbiguousPushPaths, indexUniqueRemotePaths, remoteChangedSincePushSnapshot } from "~/services/sync-push-guard";
 import { deleteSingleFileFromRag } from "~/services/rag-index.server";
 import { DEFAULT_RAG_STORE_KEY } from "~/types/settings";
-import { upsertDriveFileInMeta } from "kiokuflow-sync-core/sync-meta";
+import { conflictHistoryResult, resolveDriveConflicts, validResolutions } from "~/services/conflict-resolution.server";
 import { parseConflictBackupName } from "kiokuflow-sync-core/conflict";
 
 // GET: Fetch remote sync meta + current file list
@@ -80,7 +80,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   });
 }
 
-// POST: pullDirect / resolve / pushFiles / fullPull / clearConflicts / detectUntracked / deleteUntracked / restoreUntracked
+// POST: pullDirect / resolve / resolveBatch / pushFiles / fullPull / clearConflicts / detectUntracked / deleteUntracked / restoreUntracked
 export async function action({ request }: Route.ActionArgs) {
   const tokens = await requireAuth(request);
   const { tokens: validTokens, setCookieHeader } = await getValidTokens(request, tokens);
@@ -99,7 +99,7 @@ export async function action({ request }: Route.ActionArgs) {
   const { action: actionType } = body;
 
   const VALID_ACTIONS = new Set([
-    "pullDirect", "resolve", "fullPull",
+    "pullDirect", "resolve", "resolveBatch", "resolveHistory", "fullPull",
     "clearConflicts", "detectUntracked", "deleteUntracked", "restoreUntracked",
     "listTrash", "restoreTrash", "listConflicts", "restoreConflict",
     "pushFiles", "rebuildTree", "migrateRootFolder",
@@ -139,153 +139,29 @@ export async function action({ request }: Route.ActionArgs) {
       return logAndReturn({ files });
     }
 
-    case "resolve": {
-      // Resolve a conflict by choosing local or remote
-      const { fileId, choice, localContent, isEditDelete, fileName: clientFileName, encoding } = body as {
-        fileId: string;
-        choice: "local" | "remote";
-        localContent?: string;
-        isEditDelete?: boolean;
-        fileName?: string;
-        encoding?: "base64";
-      };
+    case "resolveHistory": {
+      // Awaited only by the background cleanup request, never the sync lock.
+      const saved = conflictHistoryResult(validTokens.rootFolderId, body.jobId);
+      if (!saved) return logAndReturn({ error: "Unknown history job" }, { status: 404 });
+      return logAndReturn({ jobId: body.jobId, savedFileIds: await saved });
+    }
 
-      if (choice === "local" && localContent == null) {
-        return logAndReturn({ error: "Missing localContent" }, { status: 400 });
-      }
-
-      // Snapshot for name/mimeType lookups only. The final meta write below
-      // re-reads the latest _sync-meta.json so entries written by concurrent
-      // pushes are not clobbered (same strategy as pushFiles).
-      const metaSnapshot =
-        (await readRemoteSyncMeta(
-          validTokens.accessToken,
-          validTokens.rootFolderId
-        )) ?? {
-          lastUpdatedAt: new Date().toISOString(),
-          files: {},
-        };
-      const isLocalBinary = encoding === "base64";
-
-      // Apply the resolution to Drive, collecting the single meta entry to merge
-      let resolvedFileId = fileId;
-      let resolvedEntry: SyncMeta["files"][string] | null = null;
-      let backup: { fileId: string; fileName: string; content: string; encoding?: "base64" } | undefined;
-
-      if (choice === "local") {
-        if (isEditDelete) {
-          // Edit-delete: file was deleted on remote — re-create it on Drive
-          const restoreName = clientFileName || fileId;
-          const restoreMime = guessMimeType(restoreName);
-          const newFile = isLocalBinary
-            ? await createFileBinary(
-                validTokens.accessToken, restoreName, Buffer.from(localContent!, "base64"),
-                validTokens.rootFolderId, restoreMime,
-              )
-            : await createFile(
-                validTokens.accessToken, restoreName, localContent!,
-                validTokens.rootFolderId, restoreMime,
-              );
-          resolvedFileId = newFile.id;
-          resolvedEntry = {
-            name: newFile.name,
-            mimeType: newFile.mimeType,
-            md5Checksum: newFile.md5Checksum ?? "",
-            modifiedTime: newFile.modifiedTime ?? "",
-            size: newFile.size,
-          };
-        } else {
-          // Normal conflict: local wins — remote content is the loser, back it up
-          const existingMeta = metaSnapshot.files[fileId];
-          const fileName = existingMeta?.name || fileId;
-          const remoteBinary = shouldTreatAsBinaryFile(fileName, existingMeta?.mimeType);
-          const remoteContent = remoteBinary
-            ? await readFileBase64(validTokens.accessToken, fileId)
-            : await readFile(validTokens.accessToken, fileId);
-          backup = { fileId, fileName, content: remoteContent,
-            ...(remoteBinary ? { encoding: "base64" as const } : {}) };
-          // Update the Drive file with local content (binary cache content is base64)
-          const mimeType = existingMeta?.mimeType || guessMimeType(fileName);
-          const updated = isLocalBinary
-            ? await updateFileBinary(
-                validTokens.accessToken, fileId, Buffer.from(localContent!, "base64"), mimeType,
-              )
-            : await updateFile(validTokens.accessToken, fileId, localContent!, mimeType);
-          resolvedEntry = {
-            name: updated.name,
-            mimeType: updated.mimeType,
-            md5Checksum: updated.md5Checksum ?? "",
-            modifiedTime: updated.modifiedTime ?? "",
-            size: updated.size,
-          };
-        }
-      } else {
-        // Remote-wins backup is persisted by the browser before this request.
-        if (!isEditDelete) {
-          // Normal conflict: refresh the meta entry from the current Drive file
-          const meta = await getFileMetadata(validTokens.accessToken, fileId);
-          resolvedEntry = {
-            name: meta.name,
-            mimeType: meta.mimeType,
-            md5Checksum: meta.md5Checksum ?? "",
-            modifiedTime: meta.modifiedTime ?? "",
-            size: meta.size,
-          };
-        }
-        // Edit-delete discard: file is already gone from remote meta — nothing to merge
-      }
-
-      // Merge the resolved entry into the LATEST meta (re-read after the Drive
-      // operations above) so concurrent pushes are not clobbered.
-      const remoteMeta =
-        (await readRemoteSyncMeta(
-          validTokens.accessToken,
-          validTokens.rootFolderId
-        )) ?? {
-          lastUpdatedAt: new Date().toISOString(),
-          files: {},
-        };
-      if (resolvedEntry) {
-        upsertDriveFileInMeta(remoteMeta, { id: resolvedFileId, ...resolvedEntry });
-      }
-      remoteMeta.lastUpdatedAt = new Date().toISOString();
-      await writeVerifiedSyncMeta(
-        validTokens.accessToken,
-        validTokens.rootFolderId,
-        remoteMeta
+    case "resolve":
+    case "resolveBatch": {
+      // Keep the single-file response for existing browser tabs.
+      const single = actionType === "resolve";
+      const items = single ? [body] : body.items;
+      if (!validResolutions(items)) return logAndReturn({ error: "Invalid conflict choices" }, { status: 400 });
+      const response = await resolveDriveConflicts(
+        validTokens.accessToken, validTokens.rootFolderId, items,
       );
-
-      // Return file metadata so the client can update its cache
-      if (choice === "remote" && !isEditDelete) {
-        const entry = remoteMeta.files[fileId];
-        const remoteBinary = shouldTreatAsBinaryFile(entry?.name, entry?.mimeType);
-        const content = remoteBinary
-          ? await readFileBase64(validTokens.accessToken, fileId)
-          : await readFile(validTokens.accessToken, fileId);
-        return logAndReturn({
-          remoteMeta,
-          backup,
-          file: {
-            fileId,
-            content,
-            md5Checksum: entry?.md5Checksum ?? "",
-            modifiedTime: entry?.modifiedTime ?? "",
-            fileName: entry?.name ?? "",
-            ...(remoteBinary ? { encoding: "base64" as const } : {}),
-          },
-        });
+      const { results, remoteMeta } = response;
+      logCtx.details = { fileCount: items.length, failed: results.filter(r => !r.ok).length };
+      if (single) {
+        const { ok, file, backup } = results[0];
+        return logAndReturn({ file, backup, remoteMeta }, { status: ok ? 200 : 409 });
       }
-
-      return logAndReturn({
-        remoteMeta,
-        backup,
-        file: resolvedEntry ? {
-          fileId: resolvedFileId,
-          md5Checksum: resolvedEntry.md5Checksum,
-          modifiedTime: resolvedEntry.modifiedTime,
-          fileName: resolvedEntry.name,
-        } : undefined,
-      });
+      return logAndReturn(response);
     }
 
     case "fullPull": {
@@ -991,37 +867,7 @@ export async function action({ request }: Route.ActionArgs) {
         );
       }
 
-      // Save remote edit history in background (best-effort, does not block response)
-      // Skip binary files — they have no meaningful text diff
-      const historyEntries = successful.filter((r) =>
-        !shouldTreatAsBinaryFile(r.name, r.mimeType)
-        && (r.historyDiff || (r.oldContent != null && r.newContent != null && r.oldContent !== r.newContent))
-      );
-      if (historyEntries.length > 0) {
-        (async () => {
-          try {
-            const settings = await getSettings(validTokens.accessToken, validTokens.rootFolderId);
-            await parallelProcess(historyEntries, async (r) => {
-              if (r.historyDiff) {
-                await saveEditDiff(validTokens.accessToken, validTokens.rootFolderId, settings.editHistory, {
-                  path: r.name,
-                  ...r.historyDiff,
-                  source: "manual",
-                });
-              } else {
-                await saveEdit(validTokens.accessToken, validTokens.rootFolderId, settings.editHistory, {
-                  path: r.name,
-                  oldContent: r.oldContent!,
-                  newContent: r.newContent!,
-                  source: "manual",
-                });
-              }
-            }, 5);
-          } catch {
-            // best-effort
-          }
-        })();
-      }
+      void savePushHistory(validTokens.accessToken, validTokens.rootFolderId, successful);
 
       // RAG cleanup for trashed files remains best-effort and off the response path.
       if (deletionResults.deleted.length > 0 && deletedFileNameById.size > 0) {

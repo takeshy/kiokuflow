@@ -14,7 +14,7 @@ Manual push/pull synchronization between the browser (IndexedDB) and Google Driv
 - **Manual Sync**: Push and pull changes when you want
 - **Offline-First**: Files are cached in IndexedDB for instant access
 - **Local-first Soft Delete**: Deleted files disappear locally immediately and are queued for the next Push, which moves them to a recoverable `trash/` folder on Drive
-- **Conflict Resolution**: Choose local or remote version with automatic backup
+- **Conflict Resolution**: Choose local or remote and recover the previous version through history or a browser backup
 - **Full Push / Full Pull**: Bulk sync for initial setup or recovery
 - **Untracked File Management**: Detect, restore, or delete orphaned remote files (since 2026-09-04, `GET /api/sync` also registers untracked root files automatically — see below)
 - **Trash & Conflict Backup Management**: Restore or permanently delete trashed files and conflict backups
@@ -282,15 +282,16 @@ Conflicts occur during Push or Pull when both local and remote versions of a fil
 
 | Choice | What Happens |
 |--------|--------------|
-| **Keep Local** | Upload local content to Drive and update remote meta. The server reads the overwritten Drive content first and returns it; the browser stores it as a conflict backup in IndexedDB |
+| **Keep Local** | Upload local changes and keep the overwritten version in this browser. Record text changes in Drive history in the background. Delete only the temporary copies whose history writes are confirmed. |
 | **Keep Remote** | Store the local content as a conflict backup in IndexedDB first, then download remote content to the cache |
 
-After resolution:
-- The resolved file's edit history entry is cleared
-- Local sync meta is partially merged — only the resolved file's entry is updated from the server's remote meta (other remote changes are not applied until the next Pull)
-- localModifiedCount is updated
+On the Drive mount, **Resolve All** sends up to 50 choices per request, splitting large payloads sooner. Only local winners send file contents. The server processes up to five files concurrently and merges successful changes into the latest `_sync-meta.json` once per batch. It skips the write when the registry already matches Drive and verifies any write by reading it back. Text overwrites use the same history writer as Push, with the actual Drive version as the base. Identical content skips the upload.
 
-The unselected version is always kept as a **browser-local conflict backup** (the `conflictBackups` store of the IndexedDB cache — `gemihub-cache` on the Drive mount, `gemihub-storage` on a project mount). Nothing is written to Drive, so:
+The browser commits successful files and their sync baselines together. Edits made while a local version uploads remain pending. A later local edit displaced by a download, deletion or recreation is backed up too. Failed items stay in the dialog. After processing the batches, the browser refreshes the tree and sync counts once.
+
+The browser commits the backup before reporting completion. A separate request waits for the history result. Reopening the tab or reconnecting within 15 minutes can resume the check. The server holds the result in memory per Drive root and job. If the result expires, the server restarts or a different instance handles the check, the browser keeps unconfirmed copies.
+
+Keep Remote, binary overwrites and unconfirmed history writes use **browser-local conflict backups** in the IndexedDB `conflictBackups` store. Project mounts continue to back up both kinds of overwrite in the browser.
 
 - the backup exists only in the browser that resolved the conflict — it does not sync to other devices;
 - it is listed, previewed, restored and deleted in Settings → Sync → Conflict Backups ("In this browser");
@@ -433,9 +434,9 @@ If a caller edits the file again (via `writeFileLocal(fileName, content, { exist
 
 ### Scenario 1: Conflict — Need Both Versions
 
-When a conflict occurs, you choose Keep Local or Keep Remote; the other version is kept in this browser's IndexedDB (`conflictBackups`, see [Conflict Resolution](#conflict-resolution)).
+For Keep Local on Drive text files, open History → Show Remote, expand the change and select **Save a copy from before this change**. The history retention settings apply. If the history write failed, check the browser backup instead.
 
-**To merge manually:**
+**To recover a browser backup**
 1. In the same browser that resolved the conflict (the backup is not on Drive or other devices), open Settings → Sync → Conflict Backups → Manage
 2. Under "In this browser", expand a backup to preview it, select it, and edit the restore name if needed. The default is the original path with a conflict marker (`notes/daily (conflict 2026-09-25 1530).md`), so it never collides with the file that won
 3. Click Restore — the backup becomes a new local file (the same local-first path as any new file, uploaded on the next Push) and is removed from the list. Restore refuses a name that already exists instead of overwriting it
@@ -553,7 +554,7 @@ The script refuses uncommitted or unpushed library changes and then runs `npm in
 
 | File | Role |
 |------|------|
-| `app/hooks/useSync.ts` | Client-side sync hook (push, pull, resolveConflict, fullPull, localModifiedCount) |
+| `app/hooks/useSync.ts` | Client-side sync hook (push, pull, resolveConflicts, fullPull, localModifiedCount) |
 | `app/hooks/useFileWithCache.ts` | IndexedDB cache-first file reads, auto-save with edit history |
 | `app/routes/api.sync.tsx` | Server-side sync API (18 POST actions + GET loader) |
 | `app/routes/api.drive.files.tsx` | Drive file CRUD (used by push to update files directly; delete moves to trash/) |
@@ -579,7 +580,9 @@ The script refuses uncommitted or unpushed library changes and then runs `npm in
 |--------|--------|-------------|
 | *(loader)* | GET | Return the reconciled `remoteMeta`, `syncMetaFileId`, and file list (one `_sync-meta.json` lookup serves both) |
 | `pullDirect` | POST | Download file contents for specified IDs (no meta read/write) |
-| `resolve` | POST | Resolve conflict (backup loser, update Drive file and meta) |
+| `resolveBatch` | POST | Resolve Drive conflicts with per-file results, a shared sync snapshot and an optional history job ID |
+| `resolveHistory` | POST | Return confirmed file IDs for the specified history job in the active Drive root |
+| `resolve` | POST | Single-file compatibility endpoint for existing tabs |
 | `fullPull` | POST | Download all remote files (skip matching) |
 | `pushFiles` | POST | Batch update multiple files on Drive in parallel; accepts the client's `remoteMeta` snapshot to skip a redundant meta read and to revalidate each file against Drive before uploading |
 | `clearConflicts` | POST | Delete all files in conflict folder |

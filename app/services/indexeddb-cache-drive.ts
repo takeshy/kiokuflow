@@ -6,6 +6,7 @@
 import { appendRestoreDiff, createDiffStr } from "~/utils/edit-history-diff";
 import { isEncryptedFile } from "./crypto-core";
 import type { FileSyncMeta } from "./sync-diff";
+import { HISTORY_RESULT_TTL_MS } from "./conflict-resolution";
 import { parseFrontmatter, isMarkdownFile } from "~/utils/frontmatter";
 
 const DB_NAME = "gemihub-cache";
@@ -289,6 +290,11 @@ export async function getCachedFile(
 export async function setCachedFile(file: CachedFile): Promise<void> {
   if (typeof indexedDB === "undefined") return;
 
+  const db = await getDB();
+  await txPut(db, "files", withFrontmatter(file));
+}
+
+function withFrontmatter(file: CachedFile): CachedFile {
   // Frontmatter write hook (§4.2): when a .md file is cached, parse its
   // frontmatter and store it on the same record. Skip if already parsed
   // for this mtime (avoids redundant YAML parsing on cache hits).
@@ -302,8 +308,7 @@ export async function setCachedFile(file: CachedFile): Promise<void> {
     }
   }
 
-  const db = await getDB();
-  await txPut(db, "files", toStore);
+  return toStore;
 }
 
 export async function renameCachedFile(
@@ -343,13 +348,38 @@ export async function deleteCachedFile(fileId: string): Promise<void> {
 }
 
 export async function saveLocalConflictBackup(
-  backup: Omit<ConflictBackup, "id" | "createdAt">
-): Promise<void> {
-  if (typeof indexedDB === "undefined") return;
+  backup: Omit<ConflictBackup, "id" | "createdAt">,
+  historyJobId?: string,
+): Promise<string> {
   const db = await getDB();
   const createdAt = Date.now();
-  const id = `${createdAt}-${crypto.randomUUID()}`;
+  // Encode the receipt reference in the key so reopening the tab only needs
+  // a range of recent keys, never the contents of potentially large backups.
+  const id = historyJobId && !backup.encoding
+    ? `history:${createdAt}:${historyJobId}:${backup.fileId}`
+    : `${createdAt}-${crypto.randomUUID()}`;
   await txPut(db, "conflictBackups", { ...backup, id, createdAt });
+  return id;
+}
+
+export async function pendingConflictBackups(): Promise<Map<string, Map<string, string>>> {
+  const db = await getDB();
+  const range = IDBKeyRange.bound(`history:${Date.now() - HISTORY_RESULT_TTL_MS}:`, "history:\uffff");
+  const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+    const req = db.transaction("conflictBackups").objectStore("conflictBackups").getAllKeys(range);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  const jobs = new Map<string, Map<string, string>>();
+  for (const key of keys) {
+    const match = /^history:\d+:([^:]+):(.+)$/.exec(String(key));
+    if (!match) continue;
+    const [, jobId, fileId] = match;
+    const backups = jobs.get(jobId) ?? new Map<string, string>();
+    backups.set(fileId, String(key));
+    jobs.set(jobId, backups);
+  }
+  return jobs;
 }
 
 /** Browser-local conflict backups, newest first. */
@@ -442,6 +472,67 @@ export async function setLocalSyncMeta(meta: LocalSyncMeta): Promise<void> {
   if (typeof indexedDB === "undefined") return;
   const db = await getDB();
   await txPut(db, "syncMeta", meta);
+}
+
+export interface ResolvedCacheChange {
+  fileId: string;
+  snapshot?: CachedFile;
+  // No replacement means accept a remote deletion.
+  replacement?: CachedFile;
+  keepLocal: boolean;
+  size?: string;
+}
+
+/** Advance only successful baselines. Re-read each file inside the same
+ * transaction as the replacement, backup and dirty-marker changes. */
+export async function commitConflictResolutions(
+  changes: ResolvedCacheChange[], lastUpdatedAt: string, cancelDeletion: boolean,
+): Promise<void> {
+  const db = await getDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["syncMeta", "files", "editHistory", "conflictBackups", "pendingDeletions"], "readwrite");
+    const files = tx.objectStore("files");
+    const history = tx.objectStore("editHistory");
+    const sync = tx.objectStore("syncMeta");
+    const baseline = sync.get("current");
+    baseline.onsuccess = () => {
+      const meta: LocalSyncMeta = baseline.result ?? { id: "current", files: {} };
+      meta.lastUpdatedAt = lastUpdatedAt;
+      for (const { fileId, replacement, snapshot, keepLocal, size } of changes) {
+        if (cancelDeletion) tx.objectStore("pendingDeletions").delete(fileId);
+        if (replacement?.fileId !== fileId) delete meta.files[fileId];
+        if (replacement) {
+          const { md5Checksum, modifiedTime, fileName } = replacement;
+          meta.files[replacement.fileId] = { name: fileName, md5Checksum, modifiedTime, size };
+        }
+        const read = files.get(fileId);
+        read.onsuccess = () => {
+          const latest = read.result as CachedFile | undefined;
+          const edited = latest && (latest.content !== snapshot?.content || latest.encoding !== snapshot?.encoding);
+          if (keepLocal && replacement?.fileId === fileId) {
+            // Like applyPushedFileMetadata, keep edits made during the upload dirty.
+            if (latest) files.put({ ...latest, md5Checksum: replacement.md5Checksum,
+              modifiedTime: replacement.modifiedTime, cachedAt: replacement.cachedAt });
+            if (!edited && latest) history.delete(fileId);
+            return;
+          }
+          if (edited) {
+            const createdAt = Date.now();
+            tx.objectStore("conflictBackups").put({
+              id: createdAt + "-" + crypto.randomUUID(), createdAt, fileId,
+              fileName: latest.fileName || fileId, content: latest.content, encoding: latest.encoding,
+            });
+          }
+          if (replacement?.fileId !== fileId) files.delete(fileId);
+          if (replacement) files.put(withFrontmatter(replacement));
+          history.delete(fileId);
+        };
+      }
+      sync.put(meta);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Conflict resolution transaction aborted"));
+  });
 }
 
 /** Commit the authoritative Drive baseline and retire only deletions that

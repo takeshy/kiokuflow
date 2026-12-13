@@ -114,6 +114,17 @@ export function ConflictsDialog({ onClose }: ConflictsDialogProps) {
     Promise.all([loadLocalBackups(), loadFiles()]).finally(() => setInitialLoading(false));
   }, [loadLocalBackups, loadFiles]);
 
+  useEffect(() => {
+    if (!showDrive) return;
+    const removeConfirmed = (event: Event) => {
+      const ids = new Set((event as CustomEvent<string[]>).detail);
+      setLocalBackups(prev => prev.filter(backup => !ids.has(backup.id)));
+      setLocalSelected(prev => new Set([...prev].filter(id => !ids.has(id))));
+    };
+    window.addEventListener("conflict-backups-removed", removeConfirmed);
+    return () => window.removeEventListener("conflict-backups-removed", removeConfirmed);
+  }, [showDrive]);
+
   // ---------------------------------------------------------------------------
   // Browser-local backups
   // ---------------------------------------------------------------------------

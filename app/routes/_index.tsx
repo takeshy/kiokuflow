@@ -455,7 +455,7 @@ function IDELayout({
     remoteModifiedCount,
     push,
     pull,
-    resolveConflict,
+    resolveConflicts,
     restoreFile,
     clearError,
     checkRemoteChanges,
@@ -512,7 +512,7 @@ function IDELayout({
         push={push}
         pull={pull}
         checkRemoteChanges={checkRemoteChanges}
-        resolveConflict={resolveConflict}
+        resolveConflicts={resolveConflicts}
         restoreFile={restoreFile}
         showConflictDialog={showConflictDialog}
         setShowConflictDialog={setShowConflictDialog}
@@ -573,7 +573,7 @@ function IDEContent({
   push,
   pull,
   checkRemoteChanges,
-  resolveConflict,
+  resolveConflicts,
   restoreFile,
   showConflictDialog,
   setShowConflictDialog,
@@ -618,7 +618,7 @@ function IDEContent({
   push: () => Promise<void>;
   pull: () => Promise<void>;
   checkRemoteChanges: () => Promise<void>;
-  resolveConflict: (fileId: string, resolution: "local" | "remote") => Promise<void>;
+  resolveConflicts: ReturnType<typeof useSyncUI>["resolveConflicts"];
   restoreFile?: (fileId: string) => Promise<void>;
   showConflictDialog: boolean;
   setShowConflictDialog: (v: boolean) => void;
@@ -1705,7 +1705,7 @@ function IDEContent({
       {showConflictDialog && conflicts.length > 0 && (
         <ConflictDialog
           conflicts={conflicts}
-          onResolve={resolveConflict}
+          onResolve={resolveConflicts}
           onClose={() => setShowConflictDialog(false)}
         />
       )}

@@ -705,6 +705,7 @@ export interface TranslationStrings {
   "editHistory.confirmClearAll": string;
   "editHistory.confirmRestore": string;
   "editHistory.restore": string;
+  "editHistory.copyBefore": string;
   "editHistory.saveAs": string;
   "editHistory.saveAsName": string;
   "editHistory.save": string;
@@ -1171,11 +1172,13 @@ export interface TranslationStrings {
   "conflict.unknownTime": string;
   "conflict.resolveAll": string;
   "conflict.resolving": string;
+  "conflict.resolveError": string;
   "conflict.close": string;
   "conflict.diff": string;
   "conflict.hideDiff": string;
   "conflict.diffError": string;
   "conflict.backupNote": string;
+  "conflict.driveBackupNote": string;
   "conflict.editDeleteDescription": string;
   "conflict.deletedOnRemote": string;
   "conflict.acceptDeletion": string;
@@ -2247,6 +2250,7 @@ const en: TranslationStrings = {
   "editHistory.confirmClearAll": "Clear all history for this file?",
   "editHistory.confirmRestore": "Restore file to this point? Current content will be overwritten.",
   "editHistory.restore": "Restore",
+  "editHistory.copyBefore": "Save a copy from before this change",
   "editHistory.saveAs": "Save As",
   "editHistory.saveAsName": "File name",
   "editHistory.save": "Save",
@@ -2713,11 +2717,13 @@ const en: TranslationStrings = {
   "conflict.unknownTime": "unknown",
   "conflict.resolveAll": "Resolve All",
   "conflict.resolving": "Resolving...",
+  "conflict.resolveError": "Some conflicts remain. Retry or pull again to refresh.",
   "conflict.close": "Close",
   "conflict.diff": "Diff",
   "conflict.hideDiff": "Hide",
   "conflict.diffError": "Failed to load diff",
   "conflict.backupNote": "The overwritten version is kept locally in this browser.",
+  "conflict.driveBackupNote": "This browser backs up the overwritten version. Keep Local removes the temporary copy only after Drive confirms the text history was saved. Binary backups stay here.",
   "conflict.editDeleteDescription": "These files were edited locally but deleted on remote. Choose to keep your local version (re-creates the file on Drive) or accept the deletion.",
   "conflict.deletedOnRemote": "Deleted on remote",
   "conflict.acceptDeletion": "Accept Deletion",
@@ -3789,6 +3795,7 @@ const ja: TranslationStrings = {
   "editHistory.confirmClearAll": "このファイルの履歴をすべてクリアしますか？",
   "editHistory.confirmRestore": "この時点に復元しますか？現在の内容は上書きされます。",
   "editHistory.restore": "復元",
+  "editHistory.copyBefore": "変更前の内容を別名で保存",
   "editHistory.saveAs": "別名で保存",
   "editHistory.saveAsName": "ファイル名",
   "editHistory.save": "保存",
@@ -4255,11 +4262,13 @@ const ja: TranslationStrings = {
   "conflict.unknownTime": "不明",
   "conflict.resolveAll": "すべて解決",
   "conflict.resolving": "解決中...",
+  "conflict.resolveError": "未解決のファイルがあります。再試行するか、もう一度ローカル反映で最新の状態を確認してください。",
   "conflict.close": "閉じる",
   "conflict.diff": "差分",
   "conflict.hideDiff": "非表示",
   "conflict.diffError": "差分の読み込みに失敗しました",
   "conflict.backupNote": "上書きされたバージョンは、このブラウザ内にローカル保存されます。",
+  "conflict.driveBackupNote": "上書き前の内容をこのブラウザに退避します。ローカル優先のテキストは、Driveの編集履歴への保存を確認できた場合のみ退避分を自動削除します。",
   "conflict.editDeleteDescription": "これらのファイルはローカルで編集されましたが、リモートで削除されています。ローカル版を保持する（Drive にファイルを再作成）か、削除を受け入れるか選択してください。",
   "conflict.deletedOnRemote": "リモートで削除済み",
   "conflict.acceptDeletion": "削除を受け入れる",

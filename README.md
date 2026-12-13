@@ -36,7 +36,7 @@ Choose Gemini, OpenAI, OpenRouter, or OpenCode Go for streaming chat, with tools
 
 Personal chat history, workflows, settings and edit history live in a `kiokuflow/` folder in your own Google Drive. RAG adds a rebuildable search index: local JSON/Float32 files for standalone servers, or Firestore for the paid hosted service. Optional hybrid RSA + AES encryption protects sensitive files, and a standalone Python decryption script ships with the repo so you can always read your own data without kiokuflow.
 
-kiokuflow is offline-first: files are cached in IndexedDB and load instantly, edits work with no connection, and Push/Pull syncs on your terms — with MD5 conflict detection, a diff-based resolution dialog, and a backup of whatever you did not keep. The same `_sync-meta.json` format is spoken by the [Obsidian plugin](https://github.com/takeshy/obsidian-gemihub), so a vault and kiokuflow can share one Drive folder.
+kiokuflow is offline-first: files are cached in IndexedDB and load instantly, edits work with no connection, and Push/Pull syncs on your terms — with MD5 conflict detection, a diff-based resolution dialog, and recovery through Drive edit history or browser-local backups. The same `_sync-meta.json` format is spoken by the [Obsidian plugin](https://github.com/takeshy/obsidian-gemihub), so a vault and kiokuflow can share one Drive folder.
 
 ![Push/Pull Sync](./public/images/push_pull_en.png)
 

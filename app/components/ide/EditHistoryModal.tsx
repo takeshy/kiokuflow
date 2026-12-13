@@ -12,7 +12,7 @@ import {
 import { ICON } from "~/utils/icon-sizes";
 import type { EditHistoryEntry } from "~/services/edit-history.server";
 import { getEditHistoryForFile, getCachedFile, setCachedFile } from "~/services/indexeddb-cache";
-import { reconstructContent, restoreToHistoryEntry, type DiffWithOrigin } from "~/services/edit-history-local";
+import { reconstructContent, reverseApplyDiff, restoreToHistoryEntry, type DiffWithOrigin } from "~/services/edit-history-local";
 import { useI18n } from "~/i18n/context";
 import { DiffView, DiffViewToggle, type DiffViewMode } from "~/components/shared/DiffView";
 import { useDraggableModal } from "~/hooks/useDraggableModal";
@@ -189,7 +189,7 @@ export function EditHistoryModal({
   );
 
   const handleCopy = useCallback(
-    async (entry: DisplayEntry) => {
+    async (entry: DisplayEntry, before = false) => {
       const cached = await getCachedFile(fileId);
       if (!cached) return;
 
@@ -201,6 +201,8 @@ export function EditHistoryModal({
       let restoredContent: string | null;
       try {
         restoredContent = reconstructContent(cached.content, diffsToApply);
+        // This also makes the version before the first retained Drive diff accessible.
+        if (before && restoredContent != null) restoredContent = reverseApplyDiff(restoredContent, entry.diff);
       } catch {
         restoredContent = null;
       }
@@ -357,7 +359,16 @@ export function EditHistoryModal({
                     {/* Expanded diff */}
                     {isExpanded && (
                       <div className="border-t border-gray-200 dark:border-gray-700 overflow-x-auto">
-                        <div className="flex justify-end px-2 py-1">
+                        <div className="flex items-center justify-end gap-2 px-2 py-1">
+                          {entry.origin === "remote" && !selection && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(entry, true)}
+                              className="mr-auto rounded px-2 py-1 text-xs text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              {t("editHistory.copyBefore")}
+                            </button>
+                          )}
                           <DiffViewToggle viewMode={diffViewMode} onViewModeChange={setDiffViewMode} />
                         </div>
                         <DiffView diff={entry.diff} viewMode={diffViewMode} />

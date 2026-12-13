@@ -2,7 +2,6 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useEnterpriseSelection } from "~/contexts/EnterpriseContext";
 import {
   getLocalSyncMeta,
-  setLocalSyncMeta,
   getCachedFile,
   setCachedFile,
   applyPushedFileMetadata,
@@ -15,7 +14,6 @@ import {
   setCachedRemoteMeta,
   deleteEditHistoryEntry,
   pruneOrphanedEditHistory,
-  saveLocalConflictBackup,
   getPendingDeletions,
   deletePendingDeletion,
   bulkRemoveLocalSyncMetaEntries,
@@ -23,6 +21,8 @@ import {
   type LocalSyncMeta,
 } from "~/services/indexeddb-cache-drive";
 import { addCommitBoundary, getPushHistoryDiff, hasNetContentChange } from "~/services/edit-history-local";
+import { resolveDriveChoices, resumeConflictHistory } from "./resolve-drive-conflicts";
+import type { ConflictChoice } from "~/services/conflict-resolution";
 import { awaitPendingCacheSaves } from "~/services/cache-save-queue";
 import { awaitPendingMigrations } from "~/services/pending-file-migration";
 import { runSyncStep } from "~/services/sync-step";
@@ -38,7 +38,6 @@ import {
 } from "~/services/sync-client-utils";
 import { computeSyncDiff, type SyncMeta } from "~/services/sync-diff";
 import {
-  toLocalSyncMeta,
   collectTrackedIds,
   collectPushCandidates,
   filterActionablePull,
@@ -189,6 +188,7 @@ export function useSync() {
     try {
       if (!navigator.onLine) return;
       if (syncStatusRef.current !== "idle") return;
+      void resumeConflictHistory();
       const res = await fetch("/api/sync");
       if (!res.ok) return;
       const data = await res.json();
@@ -852,195 +852,24 @@ export function useSync() {
     }
   }, [syncStatus, conflicts.length]);
 
-  const resolveConflict = useCallback(
-    async (fileId: string, choice: "local" | "remote", isEditDelete?: boolean, cancelDeletion = false) => {
-      if (projectActiveRef.current) return;
-      if (syncLockRef.current) {
-        throw new Error("Sync already in progress");
-      }
-      syncLockRef.current = true;
-      setError(null);
-      try {
-        await awaitPendingCacheSaves();
-        const localMeta = (await getLocalSyncMeta()) ?? null;
-
-        // Send local content for both choices:
-        // - "local": server updates Drive with this content
-        // - "remote": server backs up this content
-        let localContent: string | undefined;
-        let fileName: string | undefined;
-        const cached = await getCachedFile(fileId);
-        if (cached) {
-          localContent = cached.content;
-          fileName = cached.fileName;
-        }
-
-        // The browser owns conflict backups. For remote-wins the losing local
-        // value is already available, so persist it before changing anything.
-        if (choice === "remote" && localContent != null) {
-          await saveLocalConflictBackup({
-            fileId,
-            fileName: fileName || fileId,
-            content: localContent,
-            ...(cached?.encoding ? { encoding: cached.encoding } : {}),
-          });
-        }
-
-        const res = await fetch("/api/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "resolve",
-            fileId,
-            choice,
-            localContent,
-            // Binary cache content is base64 — the server must round-trip it
-            // through binary upload/backup instead of writing it as text
-            encoding: cached?.encoding,
-            isEditDelete: isEditDelete || undefined,
-            fileName: isEditDelete ? fileName : undefined,
-            localMeta: localMeta
-              ? { lastUpdatedAt: localMeta.lastUpdatedAt, files: localMeta.files }
-              : null,
-          }),
-        });
-
-        if (!res.ok) throw new Error("Failed to resolve conflict");
-        const data = await res.json();
-
-        // For local-wins the server returns the overwritten remote value; keep
-        // it only in IndexedDB rather than creating a Drive conflict folder.
-        if (choice === "local" && data.backup) {
-          await saveLocalConflictBackup(data.backup);
-        }
-
-        // If remote wins, update local cache with remote content. Content
-        // edited after the backup above was taken would otherwise vanish, so
-        // back up the latest local value too when it changed meanwhile.
-        if (choice === "remote" && data.file) {
-          const latest = await getCachedFile(fileId);
-          if (latest && latest.content !== localContent) {
-            await saveLocalConflictBackup({
-              fileId,
-              fileName: latest.fileName || fileName || fileId,
-              content: latest.content,
-              ...(latest.encoding ? { encoding: latest.encoding } : {}),
-            });
-          }
-          // Binary content has no text edit history — skip the commit boundary
-          if (!data.file.encoding) await addCommitBoundary(data.file.fileId);
-          await setCachedFile({
-            fileId: data.file.fileId,
-            content: data.file.content,
-            md5Checksum: data.file.md5Checksum,
-            modifiedTime: data.file.modifiedTime,
-            cachedAt: Date.now(),
-            fileName: data.file.fileName,
-            ...(data.file.encoding ? { encoding: "base64" as const } : {}),
-          });
-        }
-
-        // Edit-delete remote (accept deletion): clean up local cache
-        if (isEditDelete && choice === "remote") {
-          await deleteCachedFile(fileId);
-        }
-
-        // If local wins, update cache md5/modifiedTime from server response
-        let historyHandled = false;
-        if (choice === "local" && data.file && cached) {
-          if (isEditDelete && data.file.fileId !== fileId) {
-            // Edit-delete: server created a new file with a new ID holding the
-            // uploaded snapshot. An edit made meanwhile is kept as a backup.
-            const latest = await getCachedFile(fileId);
-            if (latest && latest.content !== cached.content) {
-              await saveLocalConflictBackup({
-                fileId,
-                fileName: latest.fileName || fileName || fileId,
-                content: latest.content,
-                ...(latest.encoding ? { encoding: latest.encoding } : {}),
-              });
-            }
-            await deleteCachedFile(fileId);
-            await setCachedFile({
-              fileId: data.file.fileId,
-              content: cached.content,
-              md5Checksum: data.file.md5Checksum,
-              modifiedTime: data.file.modifiedTime,
-              cachedAt: Date.now(),
-              fileName: data.file.fileName,
-              ...(cached.encoding ? { encoding: cached.encoding } : {}),
-            });
-          } else {
-            // Re-reads the cache inside one transaction: an edit made while the
-            // resolve request was in flight keeps its content and dirty marker.
-            await applyPushedFileMetadata(fileId, cached.content, {
-              md5Checksum: data.file.md5Checksum,
-              modifiedTime: data.file.modifiedTime,
-            });
-            historyHandled = true;
-          }
-        }
-
-        // Clear edit history for the resolved file (conflict is resolved)
-        if (!historyHandled) await deleteEditHistoryEntry(fileId);
-
-        // Restoration also cancels a queued local deletion before refreshing
-        // the tree metadata, which otherwise hides pending-deleted files.
-        if (cancelDeletion) await deletePendingDeletion(fileId);
-
-        // Update local sync meta from remote meta (merge to preserve local-only entries)
-        if (data.remoteMeta) {
-          const existing = await getLocalSyncMeta();
-          const incoming = toLocalSyncMeta(data.remoteMeta as {
-            lastUpdatedAt: string;
-            files: Record<string, { name?: string; md5Checksum?: string; modifiedTime?: string }>;
-          });
-          const newFileId = (isEditDelete && data.file?.fileId !== fileId) ? data.file?.fileId : null;
-          if (existing) {
-            // Remove old fileId for edit-delete (file was re-created with new ID)
-            if (isEditDelete) delete existing.files[fileId];
-            const mergeFileId = newFileId || fileId;
-            const merged: LocalSyncMeta = {
-              id: "current",
-              lastUpdatedAt: incoming.lastUpdatedAt,
-              files: {
-                ...existing.files,
-                ...(incoming.files[mergeFileId] ? { [mergeFileId]: incoming.files[mergeFileId] } : {}),
-              },
-            };
-            await setLocalSyncMeta(merged);
-          } else {
-            await setLocalSyncMeta(incoming);
-          }
-          await updateCachedRemoteMetaFromSyncMeta(data.remoteMeta as SyncMeta);
-        }
-
-        // Remove resolved conflict (idle transition handled by useEffect)
-        setConflicts((prev) => prev.filter((c) => c.fileId !== fileId));
-
-        // Recompute both push and pull counts after conflict resolution
-        if (data.remoteMeta) {
-          await refreshSyncCounts(data.remoteMeta as SyncMeta);
-        }
-
-        // Notify file tree to refresh
-        window.dispatchEvent(new Event("sync-complete"));
-        if (choice === "remote") {
-          window.dispatchEvent(new CustomEvent("files-pulled", { detail: { fileIds: [fileId] } }));
-        }
-        if (isEditDelete && choice === "local" && data.file?.fileId) {
-          window.dispatchEvent(new CustomEvent("files-pulled", { detail: { fileIds: [data.file.fileId] } }));
-        }
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Resolve failed");
-        setSyncStatus("error");
-        throw err;
-      } finally {
-        syncLockRef.current = false;
-      }
-    },
-    [refreshSyncCounts]
-  );
+  const resolveConflicts = useCallback(async (choices: ConflictChoice[], cancelDeletion = false) => {
+    if (projectActiveRef.current) throw new Error("Drive is not active");
+    if (syncLockRef.current) throw new Error("Sync already in progress");
+    syncLockRef.current = true;
+    setError(null);
+    try {
+      await resolveDriveChoices(choices, cancelDeletion, (ids) => {
+        setConflicts(prev => prev.filter(c => !ids.has(c.fileId)));
+      });
+      setSyncStatus("idle");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Resolve failed");
+      setSyncStatus("error");
+      throw err;
+    } finally {
+      syncLockRef.current = false;
+    }
+  }, []);
 
   const restoreFile = useCallback(async (fileId: string) => {
     if (projectActiveRef.current) throw new Error("Drive restoration is unavailable on this mount");
@@ -1052,10 +881,9 @@ export function useSync() {
     const data = await res.json();
     if (!data.remoteMeta?.files) throw new Error("Invalid Drive state");
     const exists = !!data.remoteMeta.files[fileId];
-    await resolveConflict(fileId, "remote", !exists, true);
+    await resolveConflicts([{ fileId, choice: "remote", isEditDelete: !exists }], true);
     await checkRemoteChanges();
-    window.dispatchEvent(new Event("sync-complete"));
-  }, [resolveConflict, checkRemoteChanges]);
+  }, [resolveConflicts, checkRemoteChanges]);
 
   const fullPull = useCallback(async () => {
     if (projectActiveRef.current) return;
@@ -1241,7 +1069,7 @@ export function useSync() {
     cachingProgress,
     push,
     pull,
-    resolveConflict,
+    resolveConflicts,
     fullPull,
     restoreFile,
     clearError,

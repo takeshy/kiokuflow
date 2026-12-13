@@ -71,16 +71,43 @@ async function findFileByName(
   return found?.id ?? null;
 }
 
+interface HistoryBatch {
+  folderId: string;
+  ids: Map<string, string>;
+  ambiguous: Set<string>;
+}
+
+/** Resolve the common history folder and its contents once per Push. */
+export async function prepareHistoryBatch(token: string, root: string, paths: string[]): Promise<HistoryBatch> {
+  const folderId = await ensureEditHistoryFolderId(token, root);
+  const ids = new Map<string, string>();
+  const ambiguous = new Set<string>();
+  for (const file of await listFiles(token, folderId)) {
+    if (ids.has(file.name)) ambiguous.add(file.name);
+    ids.set(file.name, file.id);
+  }
+  // Different paths can flatten to the same .history.json name.
+  const seen = new Set<string>();
+  for (const path of paths) {
+    const name = pathToHistoryFileName(path);
+    if (seen.has(name)) ambiguous.add(name);
+    seen.add(name);
+  }
+  return { folderId, ids, ambiguous };
+}
+
 /**
  * Load history file
  */
 async function loadHistoryFile(
   accessToken: string,
   historyFolderId: string,
-  filePath: string
+  filePath: string,
+  batch?: HistoryBatch,
 ): Promise<{ history: EditHistoryFile; fileId: string | null }> {
   const fileName = pathToHistoryFileName(filePath);
-  const fileId = await findFileByName(accessToken, historyFolderId, fileName);
+  if (batch?.ambiguous.has(fileName)) throw new Error("Ambiguous history path");
+  const fileId = batch ? batch.ids.get(fileName) : await findFileByName(accessToken, historyFolderId, fileName);
 
   if (!fileId) {
     return {
@@ -91,8 +118,12 @@ async function loadHistoryFile(
 
   try {
     const content = await readFile(accessToken, fileId);
-    return { history: JSON.parse(content) as EditHistoryFile, fileId };
-  } catch {
+    const history = JSON.parse(content) as EditHistoryFile;
+    if (batch && (history.path !== filePath || !Array.isArray(history.entries))) throw new Error("Invalid history file");
+    return { history, fileId };
+  } catch (error) {
+    // Never replace unreadable history with an empty log during batch writes.
+    if (batch) throw error;
     return {
       history: { version: 1, path: filePath, entries: [] },
       fileId,
@@ -164,9 +195,10 @@ export async function saveEditDiff(
     workflowName?: string;
     model?: string;
   },
+  batch?: HistoryBatch,
 ): Promise<EditHistoryEntry | null> {
   if (!params.diff || (params.stats.additions === 0 && params.stats.deletions === 0)) return null;
-  const historyFolderId = await ensureEditHistoryFolderId(accessToken, rootFolderId);
+  const historyFolderId = batch?.folderId ?? await ensureEditHistoryFolderId(accessToken, rootFolderId);
   const entry: EditHistoryEntry = {
     id: generateId(),
     timestamp: new Date().toISOString(),
@@ -180,7 +212,8 @@ export async function saveEditDiff(
   const { history, fileId: historyFileId } = await loadHistoryFile(
     accessToken,
     historyFolderId,
-    params.path
+    params.path,
+    batch,
   );
 
   history.entries.push(entry);

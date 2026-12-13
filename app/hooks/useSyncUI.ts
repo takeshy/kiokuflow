@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useEnterpriseSelection } from "~/contexts/EnterpriseContext";
+import type { ConflictChoice } from "~/services/conflict-resolution";
 import { useSync } from "~/hooks/useSync";
 import { useStorageSync } from "~/hooks/useStorageSync";
 
@@ -25,13 +26,25 @@ export function useSyncUI() {
     remoteModifiedCount,
     push,
     pull,
-    resolveConflict,
     fullPull,
     clearError,
     checkRemoteChanges,
     cacheFilesByIds,
     cachingProgress,
   } = projectActive ? storageSync : driveSync;
+
+  // Project mounts use their own per-object revision checks and cache.
+  const resolveConflicts = projectActive ? async (choices: ConflictChoice[]) => {
+    let failed = false;
+    for (const { fileId, choice, isEditDelete } of choices) {
+      try {
+        await storageSync.resolveConflict(fileId, choice, isEditDelete);
+      } catch {
+        failed = true;
+      }
+    }
+    if (failed) throw new Error("Some conflicts could not be resolved");
+  } : driveSync.resolveConflicts;
 
   const [showConflictDialog, setShowConflictDialog] = useState(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
@@ -62,7 +75,7 @@ export function useSyncUI() {
     remoteModifiedCount,
     push,
     pull,
-    resolveConflict,
+    resolveConflicts,
     fullPull,
     clearError,
     checkRemoteChanges,

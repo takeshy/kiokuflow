@@ -3,15 +3,17 @@ import { X, AlertTriangle, ChevronDown, ChevronRight, Loader2 } from "lucide-rea
 import { createTwoFilesPatch } from "diff";
 import { DiffView, DiffViewToggle, type DiffViewMode } from "~/components/shared/DiffView";
 import { useDraggableModal } from "~/hooks/useDraggableModal";
+import { useEnterpriseSelection } from "~/contexts/EnterpriseContext";
 import { useI18n } from "~/i18n/context";
 import { getCachedFile } from "~/services/indexeddb-cache";
 import { isEncryptedFile } from "~/services/crypto-core";
 import { ICON } from "~/utils/icon-sizes";
+import type { ConflictChoice } from "~/services/conflict-resolution";
 import type { ConflictInfo } from "~/hooks/useSync";
 
 interface ConflictDialogProps {
   conflicts: ConflictInfo[];
-  onResolve: (fileId: string, choice: "local" | "remote", isEditDelete?: boolean) => Promise<void>;
+  onResolve: (choices: ConflictChoice[]) => Promise<void>;
   onClose: () => void;
 }
 
@@ -28,35 +30,27 @@ export function ConflictDialog({
   onClose,
 }: ConflictDialogProps) {
   const { t } = useI18n();
+  const project = useEnterpriseSelection();
   const [choices, setChoices] = useState<Record<string, "local" | "remote">>({});
-  const [resolving, setResolving] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const [batchResolving, setBatchResolving] = useState(false);
   const [diffStates, setDiffStates] = useState<Record<string, DiffState>>({});
   const [diffViewMode, setDiffViewMode] = useState<DiffViewMode>("split");
   const { modalRef, modalStyle, onDragStart } = useDraggableModal();
-  const choicesRef = useRef(choices);
-  useEffect(() => { choicesRef.current = choices; }, [choices]);
-
-  const resolvedIds = useRef(new Set<string>());
 
   const handleResolveAll = async () => {
-    const toResolve = conflicts
-      .filter((c) => choicesRef.current[c.fileId])
-      .map((c) => ({ fileId: c.fileId, choice: choicesRef.current[c.fileId], isEditDelete: c.isEditDelete }));
+    setFailed(false);
     setBatchResolving(true);
-    for (const { fileId, choice, isEditDelete } of toResolve) {
-      if (resolvedIds.current.has(fileId)) continue;
-      setResolving(fileId);
-      try {
-        await onResolve(fileId, choice, isEditDelete);
-        resolvedIds.current.add(fileId);
-      } catch {
-        // useSync exposes the error; leave this id retryable in the dialog.
-      } finally {
-        setResolving(null);
-      }
+    try {
+      await onResolve(conflicts.map(({ fileId, isEditDelete, remoteChecksum }) => ({
+        fileId, choice: choices[fileId], isEditDelete, remoteChecksum,
+      })));
+    } catch {
+      // Committed files have already left the list. Keep the rest retryable.
+      setFailed(true);
+    } finally {
+      setBatchResolving(false);
     }
-    setBatchResolving(false);
   };
 
   const isTextFile = useCallback((fileName: string) => {
@@ -150,6 +144,7 @@ export function ConflictDialog({
           </div>
           <button
             onClick={onClose}
+            disabled={batchResolving}
             className="rounded p-1 text-gray-400 hover:bg-gray-100 dark:hover:bg-gray-800"
           >
             <X size={ICON.LG} />
@@ -164,26 +159,25 @@ export function ConflictDialog({
             {conflicts.some(c => c.isEditDelete) && t("conflict.editDeleteDescription")}
           </p>
           <p className="mb-4 text-xs text-gray-400 dark:text-gray-500 italic">
-            {t("conflict.backupNote")}
+            {t(project ? "conflict.backupNote" : "conflict.driveBackupNote")}
           </p>
 
           <div className="space-y-3">
             {conflicts.map((conflict) => {
               const ds = diffStates[conflict.fileId];
-              const isResolving = resolving === conflict.fileId;
               const canDiff = isTextFile(conflict.fileName);
 
               return (
                 <div
                   key={conflict.fileId}
                   className={`rounded-lg border p-3 ${
-                    isResolving
+                    batchResolving
                       ? "border-blue-300 bg-blue-50/50 dark:border-blue-700 dark:bg-blue-900/10"
                       : "border-gray-200 dark:border-gray-700"
                   }`}
                 >
                   <div className="mb-2 flex items-center gap-2 text-sm font-medium text-gray-900 dark:text-gray-100">
-                    {isResolving && <Loader2 size={ICON.SM} className="animate-spin shrink-0 text-blue-500" />}
+                    {batchResolving && <Loader2 size={ICON.SM} className="animate-spin shrink-0 text-blue-500" />}
                     <span className="truncate">{conflict.fileName}</span>
                   </div>
                   <div className="mb-2 flex gap-4 text-xs text-gray-500 dark:text-gray-400">
@@ -230,7 +224,7 @@ export function ConflictDialog({
                     {canDiff && !conflict.isEditDelete && (
                       <button
                         onClick={() => handleDiffToggle(conflict.fileId, conflict.fileName)}
-                        disabled={ds?.loading}
+                        disabled={batchResolving || ds?.loading}
                         className="flex items-center gap-1 rounded px-2 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
                       >
                         {ds?.loading ? (
@@ -280,6 +274,7 @@ export function ConflictDialog({
 
         {/* Footer */}
         <div className="flex items-center justify-end gap-2 border-t border-gray-200 px-4 py-3 dark:border-gray-700">
+          {failed && <p role="alert" className="mr-auto text-xs text-red-500">{t("conflict.resolveError")}</p>}
           <button
             onClick={onClose}
             disabled={batchResolving}

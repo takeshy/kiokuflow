@@ -12,7 +12,7 @@
 //
 // addCommitBoundary:
 //   Adds empty diff entry as commit boundary. Next saveLocalEdit starts new session.
-//   Called on file open/reload/pull, temp diff accept, resolve conflict (remote).
+//   Called on file open/reload/pull, temp diff accept.
 //
 // The diff algorithm itself lives in ~/utils/edit-history-diff (shared with
 // the project-mount store in edit-history-storage.ts).
@@ -39,7 +39,7 @@ export { reconstructContent, reverseApplyDiff, type DiffWithOrigin } from "~/uti
  * If current session has changes, adds a commit boundary so the next
  * auto-save starts a new diff session.
  *
- * Called on: file open/reload, pull, temp diff accept, resolve conflict (remote).
+ * Called on: file open/reload, pull, temp diff accept.
  */
 export async function addCommitBoundary(fileId: string): Promise<void> {
   const existing = await getEditHistoryForFile(fileId);

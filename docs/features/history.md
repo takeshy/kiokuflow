@@ -47,7 +47,7 @@ Explicit save events insert a commit boundary (empty diff entry) into `diffs[]`.
 
 Triggered by:
 - File open, file reload, after pull updates editor content (`useFileWithCache`)
-- Pull (per downloaded file), resolve conflict (remote), Full Pull (`useSync`)
+- Pull (per downloaded file), Full Pull (`useSync`)
 - Temp diff accept (`MainViewer`, `WorkflowEditor`)
 - Chat file update (`ChatPanel`), Workflow execution file update (`useWorkflowExecution`)
 - `restoreToHistoryEntry` adds boundaries directly around the restore diff entry
@@ -88,8 +88,9 @@ Remote edit history is computed entirely on the server, independent of local edi
 2. Computes diff (old Drive content → new content)
 3. Appends the diff entry to the file's `.history.json` on Drive
 
-This happens in two paths:
+The following operations record remote history.
 - **Push** (`api.sync.tsx` `pushFiles` action): saves history in background (fire-and-forget, best-effort)
+- **Keep Local** during conflict resolution uses the Push history writer for changed text. The diff starts from the Drive content read immediately before the overwrite. The browser keeps the overwritten version while the write runs in the background. It deletes that temporary backup only after confirming that a reversible diff was saved. A failed or unconfirmed write leaves the backup in place. Keep Remote sends no local content to the server.
 - **Direct file update** (`api.drive.files.tsx` `update` action): saves history inline (awaited, best-effort)
 
 After Push, local edit history in IndexedDB is cleared for the pushed files (the local diffs are no longer needed since the cache now matches Drive) and for reverted files (files whose content was edited then reverted to the synced state — detected by `hasNetContentChange`). Files that failed to push retain their local edit history.
@@ -115,6 +116,8 @@ Right-click a file in the tree → "History" to open the Edit History modal.
 The modal shows:
 - **Local entries** (IndexedDB) by default — editing session diffs with Restore button
 - **Remote entries** (Drive) on demand — click "Show remote history" to load past diffs from Drive
+
+Expand a Drive entry and select **Save a copy from before this change** to recover the version immediately before it, even with only one entry.
 
 Each entry displays: timestamp, origin badge (local/remote), addition/deletion stats, and an expandable diff view. Non-newest entries also have a **Copy (Save As)** button that reconstructs the content at that point and saves it as a new Drive file.
 

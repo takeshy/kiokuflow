@@ -77,6 +77,8 @@ export function findOrConsolidateSyncMetaFile(
   return store.findMetaFile(accessToken, rootFolderId, options);
 }
 
+export const readRemoteSyncMetaWithFile = store.readWithFile;
+
 /**
  * Read the remote sync meta file from the root folder
  */
@@ -131,9 +133,9 @@ export async function writeRemoteSyncMeta(
 /** A simultaneous sync may have replaced the registry before the client
  * commits its baseline. Leave the local changes pending in that case. */
 export async function writeVerifiedSyncMeta(
-  accessToken: string, rootFolderId: string, meta: SyncMeta,
+  accessToken: string, rootFolderId: string, meta: SyncMeta, knownFileId?: string | null,
 ): Promise<void> {
-  const id = await store.write(accessToken, rootFolderId, meta);
+  const id = await store.write(accessToken, rootFolderId, meta, { knownFileId });
   assertRegistrySnapshot(meta, JSON.parse(await readFile(accessToken, id)));
 }
 

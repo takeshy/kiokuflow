@@ -33,7 +33,7 @@ function FaqEn() {
 
         <h2>How do I resolve sync conflicts?</h2>
         <p>
-          When the same file is modified both locally and on Drive, a conflict dialog appears during sync. Choose either &quot;Keep Local&quot; or &quot;Keep Remote&quot; for each file. The overwritten version is automatically backed up.
+          When the same file is modified both locally and on Drive, a conflict dialog appears during sync. Choose either &quot;Keep Local&quot; or &quot;Keep Remote&quot; for each file. Look for the overwritten version in Drive edit history or in this browser’s conflict backups.
         </p>
 
         <h2>Can I self-host kiokuflow?</h2>
@@ -97,7 +97,7 @@ function FaqJa() {
 
         <h2>同期コンフリクトの解決方法は？</h2>
         <p>
-          同じファイルがローカルとDriveの両方で変更された場合、同期時にコンフリクトダイアログが表示されます。各ファイルについて「ローカルを保持」または「リモートを保持」を選択します。上書きされたバージョンは自動的にバックアップされます。
+          同じファイルがローカルとDriveの両方で変更された場合、同期時にコンフリクトダイアログが表示されます。各ファイルについて「ローカルを保持」または「リモートを保持」を選択します。上書き前の内容はDriveの編集履歴またはこのブラウザのコンフリクトバックアップから確認できます。
         </p>
 
         <h2>セルフホストできますか？</h2>

@@ -49,7 +49,7 @@ function SyncEn() {
         <ol>
           <li>A conflict dialog appears showing each conflicting file.</li>
           <li>Choose <strong>Keep Local</strong> or <strong>Keep Remote</strong> for each file.</li>
-          <li>The overwritten version is automatically backed up to a conflict folder on Drive.</li>
+          <li>This browser saves the overwritten version. Keep Local records text changes in Drive history in the background and removes the temporary backup once the write is confirmed. Expand the remote history entry to save a copy of the previous version. Binary backups and local copies from Keep Remote stay in this browser.</li>
           <li>You can restore conflict backups from <strong>Settings &gt; Sync &gt; Conflict Backups</strong>.</li>
         </ol>
 
@@ -132,7 +132,7 @@ function SyncJa() {
         <ol>
           <li>コンフリクトダイアログが表示され、各競合ファイルを確認。</li>
           <li>各ファイルについて<strong>ローカルを保持</strong>または<strong>リモートを保持</strong>を選択。</li>
-          <li>上書きされたバージョンは自動的にDriveのコンフリクトフォルダにバックアップ。</li>
+          <li>上書き前の内容をこのブラウザに退避します。「ローカルを保持」ではテキスト差分をバックグラウンドでDriveの編集履歴に保存し、成功を確認できた場合のみ退避分を削除します。リモート履歴から変更前の内容を別名で保存できます。バイナリと「リモートを保持」で退避したローカル版はブラウザ内に残ります。</li>
           <li>コンフリクトバックアップは<strong>設定 &gt; 同期 &gt; コンフリクトバックアップ</strong>から復元可能。</li>
         </ol>
 

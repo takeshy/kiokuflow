@@ -1,5 +1,9 @@
 # Update Log
 
+## 2026-12-14
+
+* Drive conflict resolution now batches choices and verifies one registry update per batch. Keep Remote keeps local contents in the browser. Keep Local records text changes in the background and removes temporary browser backups after confirmation. See [Conflict Resolution](features/sync.md#conflict-resolution).
+
 ## 2026-12-08
 
 * **Update**: External sync is free on every plan. Generating a sync token and the Obsidian/Desktop token refresh (`/api/obsidian/token`) no longer require a Premium plan; tokens are still My Drive only. Sync clients transfer file contents directly with Google Drive, so the server only mints the token and proxies the OAuth refresh (`architecture/premium.md`).

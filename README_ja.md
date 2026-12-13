@@ -40,7 +40,7 @@ Gemini・OpenAI・OpenRouter・OpenCode Goを選んでストリーミングチ�
 
 チャット履歴・ワークフロー・設定・編集履歴は、すべてあなた自身の Google Drive の `kiokuflow/` フォルダに保存されます。RAGの検索用インデックスはローカルではJSONとFloat32バイナリ、有料ホスティング版ではFirestoreに保存し、元のファイルから再構築できます。任意でハイブリッド RSA + AES 暗号化を有効にでき、単体で動く Python 復号スクリプトも同梱しているので、kiokuflow なしでも自分のデータを読めます。
 
-kiokuflow はオフラインファーストです。ファイルは IndexedDB にキャッシュされて即座に開き、ネットがなくても編集でき、同期は Push/Pull で自分のタイミングで行えます。MD5 による競合検出、差分表示付きの解決ダイアログ、選ばなかった方の自動バックアップ付き。同じ `_sync-meta.json` 形式を [Obsidian プラグイン](https://github.com/takeshy/obsidian-gemihub)も扱うため、Vault と kiokuflow で同じ Drive フォルダを共有できます。
+kiokuflow はオフラインファーストです。ファイルは IndexedDB にキャッシュされて即座に開き、ネットがなくても編集でき、同期は Push/Pull で自分のタイミングで行えます。MD5 による競合検出、差分表示付きの解決ダイアログ、Driveの編集履歴やブラウザ内のバックアップからの復元に対応しています。同じ `_sync-meta.json` 形式を [Obsidian プラグイン](https://github.com/takeshy/obsidian-gemihub)も扱うため、Vault と kiokuflow で同じ Drive フォルダを共有できます。
 
 ![Push/Pull 同期](./public/images/push_pull.png)
 
