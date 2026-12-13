@@ -1,8 +1,9 @@
 import "fake-indexeddb/auto";
+import { md5HashString } from "kiokuflow-sync-core/hash";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import {
-  getCachedFile, getCachedRemoteMeta, getLocalSyncMeta, getLocallyModifiedFileIds, getPendingDeletions,
+  getMergeSnapshot, replaceCachedNote, getCachedFile, getCachedRemoteMeta, getLocalSyncMeta, getLocallyModifiedFileIds, getPendingDeletions,
   listLocalConflictBackups, queuePendingDeletion, saveLocalConflictBackup, setCachedFile, setCachedRemoteMeta,
   setEditHistoryEntry, setLocalSyncMeta,
 } from "~/services/indexeddb-cache-drive";
@@ -175,4 +176,41 @@ test("reopening retries interrupted confirmations and never guesses success", as
     await resumeConflictHistory();
     assert.equal((await listLocalConflictBackups()).some(b => b.id === id), mode !== "confirmed");
   }
+});
+
+test("merge keeps one local snapshot outside the edit log and conflict backups", async t => {
+  const { pulled } = watchEvents(t);
+  const fileId = "merged", fileName = "merged.md";
+  const merge = { fileName, local: "left", remote: "right", content: "both" };
+  const remoteChecksum = md5HashString(merge.remote);
+  const choices = [{ fileId, merge, choice: "local" as const, remoteChecksum }];
+  await local(fileId, "edited");
+  await assert.rejects(resolveDriveChoices(choices, false, () => {}), /stale/);
+  await local(fileId, merge.local);
+  const files = { merged: entry(fileId) };
+  t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+    const { items } = JSON.parse(String(init.body));
+    assert.deepEqual(items, [{ fileId, fileName, remoteChecksum, choice: "local", localContent: merge.content }]);
+    const originals = (await listLocalConflictBackups()).filter(b => b.fileId === fileId);
+    assert.deepEqual(originals, []);
+    return Response.json({
+      results: [{ fileId, ok: true, file: { fileId, fileName, ...files.merged } }],
+      remoteMeta: { files, lastUpdatedAt: "after" },
+    });
+  });
+  await resolveDriveChoices(choices, false, () => {});
+  assert.equal((await getCachedFile(fileId))?.content, merge.content);
+  assert.deepEqual(pulled, [fileId]);
+  assert.equal((await getMergeSnapshot(fileId))?.content, merge.local);
+  assert.equal((await getLocallyModifiedFileIds()).has(fileId), false);
+  assert.equal((await listLocalConflictBackups()).some(b => b.fileId === fileId), false);
+  merge.local = merge.content;
+  merge.content = "another merge";
+  await resolveDriveChoices(choices, false, () => {});
+  const snapshot = await getMergeSnapshot(fileId);
+  assert.equal(snapshot?.content, "both");
+  assert.equal(await replaceCachedNote(fileId, fileName, "stale", snapshot!.content, () => true), false);
+  assert.equal(await replaceCachedNote(fileId, fileName, merge.content, snapshot!.content, () => true), true);
+  assert.equal((await getCachedFile(fileId))?.content, "both");
+  assert.equal((await getLocallyModifiedFileIds()).has(fileId), true);
 });

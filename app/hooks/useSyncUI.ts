@@ -35,6 +35,7 @@ export function useSyncUI() {
 
   // Project mounts use their own per-object revision checks and cache.
   const resolveConflicts = projectActive ? async (choices: ConflictChoice[]) => {
+    if (choices.some(c => c.merge)) throw new Error("Drive merge unavailable on project mounts");
     let failed = false;
     for (const { fileId, choice, isEditDelete } of choices) {
       try {

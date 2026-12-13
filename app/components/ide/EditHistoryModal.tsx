@@ -12,6 +12,8 @@ import {
 import { ICON } from "~/utils/icon-sizes";
 import type { EditHistoryEntry } from "~/services/edit-history.server";
 import { getEditHistoryForFile, getCachedFile, setCachedFile } from "~/services/indexeddb-cache";
+import { getMergeSnapshot, replaceCachedNote, type MergeSnapshot } from "~/services/indexeddb-cache-drive";
+import { awaitPendingCacheSaves } from "~/services/cache-save-queue";
 import { reconstructContent, reverseApplyDiff, restoreToHistoryEntry, type DiffWithOrigin } from "~/services/edit-history-local";
 import { useI18n } from "~/i18n/context";
 import { DiffView, DiffViewToggle, type DiffViewMode } from "~/components/shared/DiffView";
@@ -41,7 +43,7 @@ export function EditHistoryModal({
   onClose,
   onFileCreated,
 }: EditHistoryModalProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const [localEntries, setLocalEntries] = useState<DisplayEntry[]>([]);
   const [remoteEntries, setRemoteEntries] = useState<DisplayEntry[]>([]);
   const [showRemote, setShowRemote] = useState(false);
@@ -63,6 +65,38 @@ export function EditHistoryModal({
     () => (selection ? { projectId: selection.projectId, orgId: selection.orgId } : null),
     [selection]
   );
+
+  const [snapshot, setSnapshot] = useState<MergeSnapshot>();
+  useEffect(() => {
+    if (selection) return;
+    let active = true;
+    void getMergeSnapshot(fileId).then(value => {
+      if (active) setSnapshot(value);
+    }).catch(() => { /* History is still usable when local storage is unavailable. */ });
+    return () => { active = false; };
+  }, [fileId, selection]);
+
+  const restoreSnapshot = async () => {
+    if (selection || snapshot?.fileId !== fileId || !confirm(t("editHistory.confirmMergeRestore"))) return;
+    setSaving(true);
+    try {
+      await awaitPendingCacheSaves();
+      const cached = await getCachedFile(fileId);
+      if (!cached || !await replaceCachedNote(fileId, fullFilePath, cached.content, snapshot.content, () => true)) {
+        throw new Error("File changed");
+      }
+      window.dispatchEvent(new CustomEvent("file-restored", { detail: { fileId, content: snapshot.content } }));
+      window.dispatchEvent(new CustomEvent("file-modified", { detail: { fileId } }));
+      window.dispatchEvent(new CustomEvent("dashboard-data-changed", {
+        detail: { folder: fullFilePath.split("/").slice(0, -1).join("/") },
+      }));
+      onClose();
+    } catch {
+      alert(t("editHistory.restoreFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // Load local entries from IndexedDB
   useEffect(() => {
@@ -280,11 +314,21 @@ export function EditHistoryModal({
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-4 py-2">
+          {!selection && snapshot?.fileId === fileId && (
+            <details className="my-2 rounded border border-blue-200 p-3 text-sm dark:border-blue-800">
+              <summary className="cursor-pointer">
+                {t("editHistory.mergeSnapshot")} · {new Date(snapshot.createdAt).toLocaleString(language)}
+              </summary>
+              <pre className="my-3 max-h-64 overflow-auto whitespace-pre-wrap break-words text-xs">{snapshot.content}</pre>
+              <button type="button" className="rounded bg-blue-600 px-3 py-1.5 text-xs text-white"
+                disabled={saving} onClick={restoreSnapshot}>{t("editHistory.restore")}</button>
+            </details>
+          )}
           {loadingLocal ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 size={ICON.XL} className="animate-spin text-gray-400" />
             </div>
-          ) : allEntries.length === 0 ? (
+          ) : allEntries.length === 0 && (selection || snapshot?.fileId !== fileId) ? (
             <div className="py-8 text-center text-sm text-gray-500">
               {t("editHistory.noHistory")}
             </div>
@@ -310,7 +354,7 @@ export function EditHistoryModal({
                         <ChevronRight size={ICON.MD} className="text-gray-400" />
                       )}
                       <span className="text-xs text-gray-700 dark:text-gray-300">
-                        {formatDate(entry.timestamp)}
+                        {formatDate(entry.timestamp, language)}
                       </span>
                       <OriginBadge origin={entry.origin} />
                       <span className="text-xs text-gray-400">
@@ -469,24 +513,25 @@ export function EditHistoryModal({
 }
 
 function OriginBadge({ origin }: { origin: "local" | "remote" }) {
+  const { t } = useI18n();
   if (origin === "local") {
     return (
       <span className="inline-block rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300">
-        local
+        {t("conflict.local")}
       </span>
     );
   }
   return (
     <span className="inline-block rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-sky-100 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300">
-      remote
+      {t("conflict.remote")}
     </span>
   );
 }
 
-function formatDate(iso: string): string {
+function formatDate(iso: string, language: string): string {
   try {
     const d = new Date(iso);
-    return d.toLocaleString(undefined, {
+    return d.toLocaleString(language, {
       month: "short",
       day: "numeric",
       hour: "2-digit",

@@ -1,3 +1,4 @@
+import { useI18n } from "~/i18n/context";
 import { useMemo } from "react";
 import * as Diff from "diff";
 
@@ -295,6 +296,7 @@ export function DiffViewToggle({
   viewMode: DiffViewMode;
   onViewModeChange: (mode: DiffViewMode) => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="flex items-center gap-0.5 text-[10px]">
       <button
@@ -305,7 +307,7 @@ export function DiffViewToggle({
             : "text-gray-500 border-gray-300 hover:bg-gray-100 dark:text-gray-400 dark:border-gray-600 dark:hover:bg-gray-800"
         }`}
       >
-        Unified
+        {t("diff.unified")}
       </button>
       <button
         onClick={() => onViewModeChange("split")}
@@ -315,19 +317,20 @@ export function DiffViewToggle({
             : "text-gray-500 border-gray-300 hover:bg-gray-100 dark:text-gray-400 dark:border-gray-600 dark:hover:bg-gray-800"
         }`}
       >
-        Split
+        {t("diff.split")}
       </button>
     </div>
   );
 }
 
 export function DiffView({ diff, viewMode = "unified" }: DiffViewProps) {
+  const { t } = useI18n();
   const diffLines = useMemo(() => (diff ? parseDiffLines(diff) : []), [diff]);
   const linePairs = useMemo(() => buildLinePairs(diffLines), [diffLines]);
 
   if (!diff || diffLines.length === 0) {
     return (
-      <div className="px-3 py-2 text-xs text-gray-400">No diff available</div>
+      <div className="px-3 py-2 text-xs text-gray-400">{t("diff.empty")}</div>
     );
   }
 

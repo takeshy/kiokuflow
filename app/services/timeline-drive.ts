@@ -1,4 +1,8 @@
+import { md5HashString } from "kiokuflow-sync-core/hash";
 import {
+  activeProjectMountKey,
+  applyTimelineSnapshotCAS,
+  getCachedFile,
   applyPushedFileMetadata,
   deleteEditHistoryEntry,
   getCachedRemoteMeta,
@@ -11,6 +15,8 @@ import {
 import { findFileByNameLocal, readFileLocal, writeFileLocal } from "./drive-local";
 import { withTimelineFileLock } from "./timeline-local-lock";
 import { migratePendingFiles } from "./pending-file-migration";
+import { mergeTimelineDay } from "./timeline-day-merge";
+import { getOriginalContentForPush } from "./edit-history-local";
 
 interface RemoteFile {
   id: string;
@@ -174,48 +180,65 @@ async function pushTimelineUpdate(job: TimelinePushJob): Promise<void> {
   // already local-first and uploads only that file, so join it before deciding
   // whether an additional update is necessary.
   await migratePendingFiles();
-  const remote = await findRemoteByName(job.name);
-  const snapshot = remote ? await readRemote(remote) : { content: "", md5Checksum: "" };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const remote = await findRemoteByName(job.name);
+    const snapshot = remote ? await readRemote(remote) : { content: "", md5Checksum: "" };
+    if (remote && !activeProjectMountKey() && snapshot.md5Checksum && md5HashString(snapshot.content) !== snapshot.md5Checksum) continue;
+    let content = job.nextContent;
 
-  // A migration or an earlier queued job may already have uploaded this exact
-  // snapshot. Nothing else needs to be pushed.
-  if (snapshot.content === job.nextContent) {
-    if (remote) {
-      await applyTimelinePushResult(
-        { ...remote, md5Checksum: snapshot.md5Checksum || remote.md5Checksum },
-        job.nextContent,
-      );
+    if (snapshot.content !== content && !canPushTimelineUpdate(job.baseContent, snapshot.content)) {
+      if (!remote || !snapshot.md5Checksum || activeProjectMountKey()) break;
+      const rebased = await withTimelineFileLock(job.name, async () => {
+        const meta = await getCachedRemoteMeta();
+        const cached = await getCachedFile(remote.id);
+        if (!meta?.rootFolderId || cached?.fileName !== job.name) return null;
+        if (cached.content === snapshot.content) return cached.content;
+        const base = md5HashString(job.baseContent) === cached.md5Checksum
+          ? job.baseContent : await getOriginalContentForPush(remote.id);
+        if (base === null || md5HashString(base) !== cached.md5Checksum) return null;
+        const merged = mergeTimelineDay(base, cached.content, snapshot.content);
+        if (merged === null) {
+          window.dispatchEvent(new CustomEvent("timeline-merge-needed", { detail: {
+            fileId: remote.id, fileName: job.name, localChecksum: cached.md5Checksum,
+            remoteChecksum: snapshot.md5Checksum, localModifiedTime: cached.modifiedTime,
+            remoteModifiedTime: remote.modifiedTime ?? "", timelineBase: base,
+          } }));
+          return null;
+        }
+        const applied = await applyTimelineSnapshotCAS({
+          file: { ...cached, content: merged, md5Checksum: snapshot.md5Checksum, modifiedTime: remote.modifiedTime ?? cached.modifiedTime, cachedAt: Date.now() },
+          rootFolderId: meta.rootFolderId, expectedFileId: remote.id,
+          expectedContent: cached.content, remoteContent: snapshot.content,
+        });
+        if (!applied) return null;
+        window.dispatchEvent(new CustomEvent("dashboard-data-changed", {
+          detail: { folder: job.name.slice(0, job.name.lastIndexOf("/")) },
+        }));
+        return merged;
+      });
+      if (rebased === null) break;
+      content = rebased;
     }
-    return;
-  }
 
-  // Never fold a remote change into the local cache during realtime Push.
-  // Leave the local edit dirty so the normal conflict-aware Push/Pull flow can
-  // resolve it explicitly.
-  if (!canPushTimelineUpdate(job.baseContent, snapshot.content)) {
-    window.dispatchEvent(new CustomEvent("timeline-push-conflict", { detail: { path: job.name } }));
+    if (snapshot.content === content) {
+      if (remote) await applyTimelinePushResult({ ...remote, md5Checksum: snapshot.md5Checksum }, content);
+      return;
+    }
+    const response = await fetch("/api/drive/files", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "upsertChecked", name: job.name, content, mimeType: "text/markdown",
+        expectedFileId: remote?.id, expectedMd5Checksum: snapshot.md5Checksum,
+      }),
+    });
+    if (response.status === 409) continue;
+    if (!response.ok) throw new Error("Failed to update Timeline file on Drive");
+    const data = await response.json() as { file: RemoteFile; meta?: RemoteMetaResponse };
+    await applyTimelinePushResult(data.file, content, data.meta);
     return;
   }
-
-  const response = await fetch("/api/drive/files", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      action: "upsertChecked",
-      name: job.name,
-      content: job.nextContent,
-      mimeType: "text/markdown",
-      expectedFileId: remote?.id,
-      expectedMd5Checksum: snapshot.md5Checksum,
-    }),
-  });
-  if (response.status === 409) {
-    window.dispatchEvent(new CustomEvent("timeline-push-conflict", { detail: { path: job.name } }));
-    return;
-  }
-  if (!response.ok) throw new Error("Failed to update Timeline file on Drive");
-  const data = await response.json() as { file: RemoteFile; meta?: RemoteMetaResponse };
-  await applyTimelinePushResult(data.file, job.nextContent, data.meta);
+  window.dispatchEvent(new CustomEvent("timeline-push-conflict", { detail: { path: job.name } }));
 }
 
 function scheduleTimelinePush(job: TimelinePushJob): void {

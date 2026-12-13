@@ -7,6 +7,7 @@ export const HISTORY_RESULT_TTL_MS = 15 * 60_000;
 export interface ConflictChoice {
   fileId: string;
   choice: "local" | "remote";
+  merge?: { local: string; remote: string; content: string; fileName: string };
   isEditDelete?: boolean;
   remoteChecksum?: string;
 }

@@ -705,6 +705,8 @@ export interface TranslationStrings {
   "editHistory.confirmClearAll": string;
   "editHistory.confirmRestore": string;
   "editHistory.restore": string;
+  "editHistory.mergeSnapshot": string;
+  "editHistory.confirmMergeRestore": string;
   "editHistory.copyBefore": string;
   "editHistory.saveAs": string;
   "editHistory.saveAsName": string;
@@ -1165,6 +1167,19 @@ export interface TranslationStrings {
   // Conflict dialog
   "conflict.title": string;
   "conflict.description": string;
+  "conflict.mergeTitle": string;
+  "conflict.mergeOff": string;
+  "conflict.mergeReview": string;
+  "conflict.mergeAuto": string;
+  "conflict.mergeHelp": string;
+  "diff.unified": string;
+  "diff.split": string;
+  "diff.empty": string;
+  "conflict.mergeStart": string;
+  "conflict.mergeUse": string;
+  "conflict.mergeResult": string;
+  "conflict.mergeHint": string;
+  "conflict.mergeError": string;
   "conflict.keepLocal": string;
   "conflict.keepRemote": string;
   "conflict.local": string;
@@ -2250,6 +2265,8 @@ const en: TranslationStrings = {
   "editHistory.confirmClearAll": "Clear all history for this file?",
   "editHistory.confirmRestore": "Restore file to this point? Current content will be overwritten.",
   "editHistory.restore": "Restore",
+  "editHistory.mergeSnapshot": "Local snapshot before the last merge",
+  "editHistory.confirmMergeRestore": "Restore this snapshot as a local edit? Drive will change only after you push.",
   "editHistory.copyBefore": "Save a copy from before this change",
   "editHistory.saveAs": "Save As",
   "editHistory.saveAsName": "File name",
@@ -2710,6 +2727,19 @@ const en: TranslationStrings = {
   // Conflict dialog
   "conflict.title": "Sync Conflicts ({count})",
   "conflict.description": "A conflict occurs when the same file has been modified both locally and on Drive since the last sync. Choose which version to keep for each file.",
+  "conflict.mergeTitle": "AI merge for Markdown",
+  "conflict.mergeOff": "Off",
+  "conflict.mergeReview": "Review first",
+  "conflict.mergeAuto": "Automatic",
+  "conflict.mergeHelp": "Saved in this browser for this Drive. Review mode sends overlapping passages to your selected AI only on request. Automatic mode sends them when conflicts open and applies verifiable merges. Edit History keeps the most recent pre-merge local snapshot in this browser. AI charges may apply.",
+  "diff.unified": "Unified",
+  "diff.split": "Split",
+  "diff.empty": "No diff available",
+  "conflict.mergeStart": "Suggest merge",
+  "conflict.mergeUse": "Use merged version",
+  "conflict.mergeResult": "Merged version",
+  "conflict.mergeHint": "Only overlapping passages are sent to your selected AI. Check both versions before applying.",
+  "conflict.mergeError": "Could not merge safely. Choose a version or pull again to refresh.",
   "conflict.keepLocal": "Keep Local",
   "conflict.keepRemote": "Keep Remote",
   "conflict.local": "Local",
@@ -2723,7 +2753,7 @@ const en: TranslationStrings = {
   "conflict.hideDiff": "Hide",
   "conflict.diffError": "Failed to load diff",
   "conflict.backupNote": "The overwritten version is kept locally in this browser.",
-  "conflict.driveBackupNote": "This browser backs up the overwritten version. Keep Local removes the temporary copy only after Drive confirms the text history was saved. Binary backups stay here.",
+  "conflict.driveBackupNote": "For merges, see the local snapshot in Edit History. Keep Remote backs up your local version. Keep Local removes the temporary copy only after Drive confirms the text history was saved. Binary backups stay here.",
   "conflict.editDeleteDescription": "These files were edited locally but deleted on remote. Choose to keep your local version (re-creates the file on Drive) or accept the deletion.",
   "conflict.deletedOnRemote": "Deleted on remote",
   "conflict.acceptDeletion": "Accept Deletion",
@@ -3795,6 +3825,8 @@ const ja: TranslationStrings = {
   "editHistory.confirmClearAll": "このファイルの履歴をすべてクリアしますか？",
   "editHistory.confirmRestore": "この時点に復元しますか？現在の内容は上書きされます。",
   "editHistory.restore": "復元",
+  "editHistory.mergeSnapshot": "マージ直前のローカルスナップショット",
+  "editHistory.confirmMergeRestore": "マージ前の本文をローカルに復元しますか？ Driveには次回のPushで反映されます。",
   "editHistory.copyBefore": "変更前の内容を別名で保存",
   "editHistory.saveAs": "別名で保存",
   "editHistory.saveAsName": "ファイル名",
@@ -4255,6 +4287,19 @@ const ja: TranslationStrings = {
   // Conflict dialog
   "conflict.title": "同期コンフリクト ({count})",
   "conflict.description": "コンフリクトは、前回の同期以降に同じファイルがローカルと Drive の両方で変更された場合に発生します。各ファイルについて保持するバージョンを選択してください。",
+  "conflict.mergeTitle": "MarkdownのAIマージ",
+  "conflict.mergeOff": "オフ",
+  "conflict.mergeReview": "確認あり",
+  "conflict.mergeAuto": "自動",
+  "conflict.mergeHelp": "このブラウザのDriveごとに保存します。「確認あり」ではボタンを押すと、「自動」では競合画面を開くと、競合した本文を選択中のAIに送信します。自動適用は変更の保持を検証できた場合に限ります。マージ前のローカル原文は最新1件をブラウザの編集履歴に保存します。AIの利用料がかかる場合があります。",
+  "diff.unified": "統合表示",
+  "diff.split": "左右に分割",
+  "diff.empty": "表示できる差分はありません",
+  "conflict.mergeStart": "マージ案を作成",
+  "conflict.mergeUse": "マージ案を採用",
+  "conflict.mergeResult": "マージ結果",
+  "conflict.mergeHint": "重複して編集された本文だけを選択中のAIに送信します。適用前に両方の原文との差分をご確認ください。",
+  "conflict.mergeError": "安全に統合できませんでした。原文を選択するか、再度Pullして最新の状態を確認してください。",
   "conflict.keepLocal": "ローカルを保持",
   "conflict.keepRemote": "リモートを保持",
   "conflict.local": "ローカル",
@@ -4268,7 +4313,7 @@ const ja: TranslationStrings = {
   "conflict.hideDiff": "非表示",
   "conflict.diffError": "差分の読み込みに失敗しました",
   "conflict.backupNote": "上書きされたバージョンは、このブラウザ内にローカル保存されます。",
-  "conflict.driveBackupNote": "上書き前の内容をこのブラウザに退避します。ローカル優先のテキストは、Driveの編集履歴への保存を確認できた場合のみ退避分を自動削除します。",
+  "conflict.driveBackupNote": "マージ前のローカル版は編集履歴から復元できます。リモート優先ではローカル版をブラウザに退避します。ローカル優先のテキストは、Driveの編集履歴への保存を確認できた場合のみ退避分を自動削除します。",
   "conflict.editDeleteDescription": "これらのファイルはローカルで編集されましたが、リモートで削除されています。ローカル版を保持する（Drive にファイルを再作成）か、削除を受け入れるか選択してください。",
   "conflict.deletedOnRemote": "リモートで削除済み",
   "conflict.acceptDeletion": "削除を受け入れる",

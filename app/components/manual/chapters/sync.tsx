@@ -48,10 +48,12 @@ function SyncEn() {
         </p>
         <ol>
           <li>A conflict dialog appears showing each conflicting file.</li>
-          <li>Choose <strong>Keep Local</strong> or <strong>Keep Remote</strong> for each file.</li>
+          <li>Choose <strong>Keep Local</strong> or <strong>Keep Remote</strong>. For Drive Markdown and Timeline posts, you can also select <strong>Suggest merge</strong>, review the differences against both originals, edit the proposal, and select <strong>Use merged version</strong>.</li>
           <li>This browser saves the overwritten version. Keep Local records text changes in Drive history in the background and removes the temporary backup once the write is confirmed. Expand the remote history entry to save a copy of the previous version. Binary backups and local copies from Keep Remote stay in this browser.</li>
           <li>You can restore conflict backups from <strong>Settings &gt; Sync &gt; Conflict Backups</strong>.</li>
         </ol>
+
+        <p>Under <strong>Settings &gt; Sync &gt; AI merge for Markdown</strong>, the default is <strong>Review first</strong>. Only overlapping passages from the original and both edits go to your selected AI when you request a suggestion. Automatic mode requests suggestions when the dialog opens. It applies AI text only when independent insertions reproduce it exactly. Edit History lets you preview and restore the local snapshot taken before the last merge of this file. Clearing the browser cache for the app removes it. Choose Off to disable AI merging.</p>
 
         <h2>Sync Settings</h2>
         <figure className="my-4 overflow-hidden rounded-xl border border-gray-200 shadow dark:border-gray-800">
@@ -131,10 +133,12 @@ function SyncJa() {
         </p>
         <ol>
           <li>コンフリクトダイアログが表示され、各競合ファイルを確認。</li>
-          <li>各ファイルについて<strong>ローカルを保持</strong>または<strong>リモートを保持</strong>を選択。</li>
+          <li>各ファイルで<strong>ローカルを保持</strong>または<strong>リモートを保持</strong>を選びます。DriveのMarkdownとTimelineの投稿では、<strong>マージ案を作成</strong>も選べます。両方の原文との差分を確認し、必要に応じて編集してから<strong>マージ案を採用</strong>を選んでください。</li>
           <li>上書き前の内容をこのブラウザに退避します。「ローカルを保持」ではテキスト差分をバックグラウンドでDriveの編集履歴に保存し、成功を確認できた場合のみ退避分を削除します。リモート履歴から変更前の内容を別名で保存できます。バイナリと「リモートを保持」で退避したローカル版はブラウザ内に残ります。</li>
           <li>コンフリクトバックアップは<strong>設定 &gt; 同期 &gt; コンフリクトバックアップ</strong>から復元可能。</li>
         </ol>
+
+        <p><strong>設定 &gt; 同期 &gt; MarkdownのAIマージ</strong>の初期設定は<strong>確認あり</strong>です。案の作成を依頼すると、前回同期時の本文と両方の編集内容のうち、競合した部分だけを選択中のAIに送信します。「自動」では競合画面を開くと案を作成し、双方の追記を機械的に組み合わせた結果と完全に一致するAI案だけを自動適用します。各ファイルの「編集履歴」で直近のマージ直前のローカル版を確認・復元できます。アプリのキャッシュを消去するとスナップショットも削除されます。AIマージを使わない場合は「オフ」を選んでください。</p>
 
         <h2>同期設定</h2>
         <figure className="my-4 overflow-hidden rounded-xl border border-gray-200 shadow dark:border-gray-800">

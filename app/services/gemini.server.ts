@@ -30,7 +30,7 @@ function checkFinishReason(candidates: Array<{ finishReason?: string }> | undefi
   return null;
 }
 
-export async function generateWorkflow(
+export async function generatePromptText(
   userPrompt: string,
   systemPrompt: string,
   apiKey: string,
@@ -43,7 +43,7 @@ export async function generateWorkflow(
       if (chunk.type === "error") throw new Error(chunk.error);
       if (chunk.type === "text") text += chunk.content || "";
     }
-    return text.match(/```(?:yaml)?\s*([\s\S]*?)```/)?.[1]?.trim() ?? text;
+    return text;
   }
   const ai = new GoogleGenAI({ apiKey });
 
@@ -56,7 +56,11 @@ export async function generateWorkflow(
     },
   });
 
-  let text = response.text || "";
+  return response.text || "";
+}
+
+export async function generateWorkflow(...args: Parameters<typeof generatePromptText>): Promise<string> {
+  let text = await generatePromptText(...args);
 
   // Extract YAML from code block if present
   const codeBlockMatch = text.match(/```(?:yaml)?\s*([\s\S]*?)```/);

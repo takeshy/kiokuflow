@@ -7,6 +7,8 @@ import { useEnterpriseSelection } from "~/contexts/EnterpriseContext";
 import { useI18n } from "~/i18n/context";
 import { getCachedFile } from "~/services/indexeddb-cache";
 import { isEncryptedFile } from "~/services/crypto-core";
+import { canMerge, prepareDriveMerge } from "~/services/drive-merge";
+import { useMergeMode } from "~/hooks/useMergeMode";
 import { ICON } from "~/utils/icon-sizes";
 import type { ConflictChoice } from "~/services/conflict-resolution";
 import type { ConflictInfo } from "~/hooks/useSync";
@@ -24,27 +26,73 @@ interface DiffState {
   expanded: boolean;
 }
 
+type Preview = NonNullable<ConflictChoice["merge"]>;
+
+function version(c: ConflictInfo) {
+  return JSON.stringify([c.fileId, c.remoteChecksum, c.localModifiedTime]);
+}
+
 export function ConflictDialog({
   conflicts,
   onResolve,
   onClose,
 }: ConflictDialogProps) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const project = useEnterpriseSelection();
-  const [choices, setChoices] = useState<Record<string, "local" | "remote">>({});
+  const { mode } = useMergeMode(!!project);
+  const [choices, setChoices] = useState<Record<string, "local" | "remote" | "merge">>({});
+  const [previews, setPreviews] = useState<Record<string, Preview | null>>({});
+  const [busy, setBusy] = useState("");
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
   const [failed, setFailed] = useState(false);
   const [batchResolving, setBatchResolving] = useState(false);
   const [diffStates, setDiffStates] = useState<Record<string, DiffState>>({});
   const [diffViewMode, setDiffViewMode] = useState<DiffViewMode>("split");
   const { modalRef, modalStyle, onDragStart } = useDraggableModal();
 
+  const suggest = useCallback(async (c: ConflictInfo, auto: boolean) => {
+    if (pending.current) return;
+    const key = version(c);
+    const controller = new AbortController();
+    pending.current = controller;
+    setBusy(key);
+    try {
+      const { merge, automatic } = await prepareDriveMerge(c, controller.signal);
+      if (controller.signal.aborted) return;
+      if (auto && automatic) {
+        await onResolve([{ fileId: c.fileId, choice: "local", remoteChecksum: c.remoteChecksum, merge }]);
+      } else {
+        setPreviews(prev => ({ ...prev, [key]: merge }));
+      }
+    } catch {
+      if (!controller.signal.aborted) setPreviews(prev => ({ ...prev, [key]: null }));
+    } finally {
+      pending.current = null;
+      setBusy("");
+    }
+  }, [onResolve]);
+
+  useEffect(() => {
+    if (mode !== "auto" || batchResolving || busy) return;
+    const next = conflicts.find(c => canMerge(c) && !(version(c) in previews) && !choices[c.fileId]);
+    if (!next) return;
+    const timer = window.setTimeout(() => void suggest(next, true), 0);
+    return () => window.clearTimeout(timer);
+  }, [mode, conflicts, previews, choices, busy, batchResolving, suggest]);
+
   const handleResolveAll = async () => {
     setFailed(false);
     setBatchResolving(true);
     try {
-      await onResolve(conflicts.map(({ fileId, isEditDelete, remoteChecksum }) => ({
-        fileId, choice: choices[fileId], isEditDelete, remoteChecksum,
-      })));
+      await onResolve(conflicts.map(c => {
+        const { fileId, isEditDelete, remoteChecksum } = c;
+        const choice = choices[fileId];
+        if (choice !== "merge") return { fileId, choice, isEditDelete, remoteChecksum };
+        const merge = previews[version(c)];
+        if (!merge || mode === "off") throw new Error("Missing preview");
+        return { fileId, choice: "local", remoteChecksum, merge };
+      }));
     } catch {
       // Committed files have already left the list. Keep the rest retryable.
       setFailed(true);
@@ -125,7 +173,8 @@ export function ConflictDialog({
   }, [t]);
 
   const allResolved = conflicts.length === 0;
-  const allChosen = conflicts.every((c) => choices[c.fileId]);
+  const allChosen = !busy && conflicts.every(c => choices[c.fileId] === "merge"
+    ? mode !== "off" && previews[version(c)]?.content.trim() : choices[c.fileId]);
 
   if (allResolved) {
     return null;
@@ -165,6 +214,8 @@ export function ConflictDialog({
           <div className="space-y-3">
             {conflicts.map((conflict) => {
               const ds = diffStates[conflict.fileId];
+              const key = version(conflict);
+              const preview = previews[key];
               const canDiff = isTextFile(conflict.fileName);
 
               return (
@@ -184,7 +235,7 @@ export function ConflictDialog({
                     <span>
                       {t("conflict.local")}:{" "}
                       {conflict.localModifiedTime
-                        ? new Date(conflict.localModifiedTime).toLocaleString()
+                        ? new Date(conflict.localModifiedTime).toLocaleString(language)
                         : t("conflict.unknownTime")}
                     </span>
                     <span>
@@ -192,7 +243,7 @@ export function ConflictDialog({
                       {conflict.isEditDelete
                         ? t("conflict.deletedOnRemote")
                         : conflict.remoteModifiedTime
-                          ? new Date(conflict.remoteModifiedTime).toLocaleString()
+                          ? new Date(conflict.remoteModifiedTime).toLocaleString(language)
                           : t("conflict.unknownTime")}
                     </span>
                   </div>
@@ -238,6 +289,44 @@ export function ConflictDialog({
                       </button>
                     )}
                   </div>
+
+                  {mode !== "off" && canMerge(conflict) && (
+                    <div className="mt-3 space-y-2 text-xs">
+                      <p className="text-gray-500 dark:text-gray-400">{t("conflict.mergeHint")}</p>
+                      {!preview && (
+                        <button type="button" disabled={batchResolving || !!busy}
+                          onClick={() => void suggest(conflict, false)}
+                          className="flex items-center gap-2 rounded border px-3 py-1.5 text-blue-600 disabled:opacity-50">
+                          {busy === key && <Loader2 size={ICON.SM} className="animate-spin" />}
+                          {t("conflict.mergeStart")}
+                        </button>
+                      )}
+                      {preview === null && <p role="alert" className="text-amber-600">{t("conflict.mergeError")}</p>}
+                      {preview && (
+                        <>
+                          <label className="flex items-center gap-2 font-medium">
+                            <input type="radio" name={`conflict-${conflict.fileId}`}
+                              checked={choices[conflict.fileId] === "merge"} disabled={batchResolving}
+                              onChange={() => setChoices(prev => ({ ...prev, [conflict.fileId]: "merge" }))} />
+                            {t("conflict.mergeUse")}
+                          </label>
+                          <textarea aria-label={t("conflict.mergeResult")} value={preview.content}
+                            disabled={batchResolving} rows={6} className="w-full rounded border bg-transparent p-2 font-mono"
+                            onChange={e => {
+                              const content = e.target.value;
+                              setPreviews(prev => ({ ...prev, [key]: { ...preview, content } }));
+                            }} />
+                          {(["local", "remote"] as const).map(side => (
+                            <div key={side} className="max-h-64 overflow-auto rounded border">
+                              <p className="p-1">{t(side === "local" ? "conflict.local" : "conflict.remote")} → {t("conflict.mergeResult")}</p>
+                              <DiffView viewMode={diffViewMode} diff={createTwoFilesPatch(conflict.fileName, conflict.fileName,
+                                preview[side], preview.content, "", "", { context: 3 })} />
+                            </div>
+                          ))}
+                        </>
+                      )}
+                    </div>
+                  )}
 
                   {/* Diff panel */}
                   {ds?.expanded && (

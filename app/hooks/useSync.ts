@@ -54,6 +54,7 @@ export interface ConflictInfo {
   localModifiedTime: string;
   remoteModifiedTime: string;
   isEditDelete?: boolean;
+  timelineBase?: string;
 }
 
 export type SyncStatus = "idle" | "pushing" | "pulling" | "conflict" | "warning" | "error";
@@ -844,6 +845,17 @@ export function useSync() {
       syncLockRef.current = false;
     }
   }, []);
+
+  useEffect(() => {
+    if (projectActive) return;
+    const showTimelineConflict = (event: Event) => {
+      const conflict = (event as CustomEvent<ConflictInfo>).detail;
+      setConflicts(prev => [...prev.filter(c => c.fileId !== conflict.fileId), conflict]);
+      setSyncStatus("conflict");
+    };
+    window.addEventListener("timeline-merge-needed", showTimelineConflict);
+    return () => window.removeEventListener("timeline-merge-needed", showTimelineConflict);
+  }, [projectActive]);
 
   // When all conflicts are resolved, transition to idle (non-conflict files already downloaded)
   useEffect(() => {

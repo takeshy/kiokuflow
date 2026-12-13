@@ -10,7 +10,7 @@ import { HISTORY_RESULT_TTL_MS } from "./conflict-resolution";
 import { parseFrontmatter, isMarkdownFile } from "~/utils/frontmatter";
 
 const DB_NAME = "gemihub-cache";
-const DB_VERSION = 9;
+const DB_VERSION = 10;
 
 // --- Store types ---
 
@@ -154,6 +154,9 @@ function getDB(): Promise<IDBDatabase> {
 
       if (!db.objectStoreNames.contains("loaderData")) {
         db.createObjectStore("loaderData", { keyPath: "id" });
+      }
+      if (!db.objectStoreNames.contains("mergeSnapshots")) {
+        db.createObjectStore("mergeSnapshots", { keyPath: "fileId" });
       }
       if (!db.objectStoreNames.contains("conflictBackups")) {
         db.createObjectStore("conflictBackups", { keyPath: "id" });
@@ -474,12 +477,25 @@ export async function setLocalSyncMeta(meta: LocalSyncMeta): Promise<void> {
   await txPut(db, "syncMeta", meta);
 }
 
+// Keep only the last successful merge's local input, independent of the
+// unsynced edit log. Replaying it as a diff would corrupt the sync baseline.
+export interface MergeSnapshot {
+  fileId: string;
+  content: string;
+  createdAt: number;
+}
+
+export async function getMergeSnapshot(fileId: string) {
+  return txGet<MergeSnapshot>(await getDB(), "mergeSnapshots", fileId);
+}
+
 export interface ResolvedCacheChange {
   fileId: string;
   snapshot?: CachedFile;
   // No replacement means accept a remote deletion.
   replacement?: CachedFile;
   keepLocal: boolean;
+  merged?: boolean;
   size?: string;
 }
 
@@ -490,7 +506,7 @@ export async function commitConflictResolutions(
 ): Promise<void> {
   const db = await getDB();
   await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(["syncMeta", "files", "editHistory", "conflictBackups", "pendingDeletions"], "readwrite");
+    const tx = db.transaction(["syncMeta", "files", "editHistory", "conflictBackups", "mergeSnapshots", "pendingDeletions"], "readwrite");
     const files = tx.objectStore("files");
     const history = tx.objectStore("editHistory");
     const sync = tx.objectStore("syncMeta");
@@ -498,7 +514,12 @@ export async function commitConflictResolutions(
     baseline.onsuccess = () => {
       const meta: LocalSyncMeta = baseline.result ?? { id: "current", files: {} };
       meta.lastUpdatedAt = lastUpdatedAt;
-      for (const { fileId, replacement, snapshot, keepLocal, size } of changes) {
+      for (const { fileId, replacement, snapshot, keepLocal, merged, size } of changes) {
+        if (merged && snapshot && replacement && snapshot.content !== replacement.content) {
+          tx.objectStore("mergeSnapshots").put({
+            fileId, content: snapshot.content, createdAt: Date.now(),
+          } satisfies MergeSnapshot);
+        }
         if (cancelDeletion) tx.objectStore("pendingDeletions").delete(fileId);
         if (replacement?.fileId !== fileId) delete meta.files[fileId];
         if (replacement) {
@@ -511,7 +532,8 @@ export async function commitConflictResolutions(
           const edited = latest && (latest.content !== snapshot?.content || latest.encoding !== snapshot?.encoding);
           if (keepLocal && replacement?.fileId === fileId) {
             // Like applyPushedFileMetadata, keep edits made during the upload dirty.
-            if (latest) files.put({ ...latest, md5Checksum: replacement.md5Checksum,
+            if (merged && latest && !edited) files.put(withFrontmatter(replacement));
+            else if (latest) files.put({ ...latest, md5Checksum: replacement.md5Checksum,
               modifiedTime: replacement.modifiedTime, cachedAt: replacement.cachedAt });
             if (!edited && latest) history.delete(fileId);
             return;
@@ -854,7 +876,7 @@ export async function clearAllCache(): Promise<void> {
   try {
     const db = await getDB();
     const tx = db.transaction(
-      ["files", "syncMeta", "editHistory", "fileTree", "remoteMeta", "loaderData", "conflictBackups", "googleCalendarMonths"],
+      ["files", "syncMeta", "editHistory", "fileTree", "remoteMeta", "loaderData", "conflictBackups", "mergeSnapshots", "googleCalendarMonths"],
       "readwrite"
     );
     tx.objectStore("files").clear();
@@ -864,6 +886,7 @@ export async function clearAllCache(): Promise<void> {
     tx.objectStore("remoteMeta").clear();
     tx.objectStore("loaderData").clear();
     tx.objectStore("conflictBackups").clear();
+    tx.objectStore("mergeSnapshots").clear();
     tx.objectStore("googleCalendarMonths").clear();
     await new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve();

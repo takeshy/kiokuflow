@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { useMergeMode, type MergeMode } from "~/hooks/useMergeMode";
 import { useFetcher } from "react-router";
 import {
   RefreshCw,
@@ -49,6 +50,7 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
   // applies the same rule.
   const enterpriseSelection = useEnterpriseSelection();
   const inOrganizationProject = enterpriseSelection !== null;
+  const { mode, ready, changeMode } = useMergeMode(inOrganizationProject);
 
   // Load lastUpdatedAt from IndexedDB
   useEffect(() => {
@@ -434,6 +436,21 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         <div className="p-3 rounded-md border text-sm bg-blue-50 dark:bg-blue-900/20 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300">
           {actionMsg}
         </div>
+      )}
+
+      {!inOrganizationProject && (
+        <SectionCard>
+          <label className="flex items-center justify-between gap-3 text-sm font-medium">
+            {t("conflict.mergeTitle")}
+            <select className="rounded border bg-transparent p-1.5 dark:bg-gray-800" disabled={!ready}
+              value={ready ? mode : "review"} onChange={e => changeMode(e.target.value as MergeMode)}>
+              <option value="off">{t("conflict.mergeOff")}</option>
+              <option value="review">{t("conflict.mergeReview")}</option>
+              <option value="auto">{t("conflict.mergeAuto")}</option>
+            </select>
+          </label>
+          <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">{t("conflict.mergeHelp")}</p>
+        </SectionCard>
       )}
 
       {/* Sync Status */}
