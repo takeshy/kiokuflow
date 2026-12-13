@@ -13,7 +13,8 @@ function metadata(id: string, content: string | Buffer = id) {
   };
 }
 
-function mockDrive(t: TestContext, ids: string[]) {
+function mockDrive(t: TestContext, ids: string[], names: Record<string, [string, string]> = {}) {
+  const fileName = (id: string) => (names[id]?.[0] ?? id) + ".md";
   const meta: SyncMeta = {
     lastUpdatedAt: "before",
     files: Object.fromEntries(ids.map(id => [id, metadata(id)])),
@@ -30,7 +31,7 @@ function mockDrive(t: TestContext, ids: string[]) {
     if (q.includes("name='history'")) return Response.json({ files: [{ id: "history" }] });
     if (q.includes("name='files'")) return Response.json({ files: [{ id: "edit" }] });
     if (q.includes("'edit' in parents")) {
-      return Response.json({ files: ids.map(name => ({ id: "log-" + name, name: name + ".md.history.json" })) });
+      return Response.json({ files: ids.map(name => ({ id: "log-" + name, name: (names[name]?.[1] ?? name) + ".md.history.json" })) });
     }
     if (id.startsWith("log-")) {
       const name = id.slice(4);
@@ -40,7 +41,7 @@ function mockDrive(t: TestContext, ids: string[]) {
         history.set(name, JSON.parse(String(init.body)).entries.at(-1).diff);
         return Response.json({ id });
       }
-      return Response.json({ version: 1, path: name + ".md", entries: [] });
+      return Response.json({ version: 1, path: fileName(name), entries: [] });
     }
     if (url.searchParams.has("q")) {
       if (!url.searchParams.get("q")!.includes("_sync-meta.json")) return Response.json({ files: [] });
@@ -63,7 +64,7 @@ function mockDrive(t: TestContext, ids: string[]) {
     if (init.method === "POST") return Response.json(metadata("recreated"));
     if (init.method === "PATCH") {
       uploads.set(id, init.body as string | Uint8Array);
-      return Response.json(metadata(id, Buffer.from(init.body as Uint8Array)));
+      return Response.json({ ...metadata(id, Buffer.from(init.body as Uint8Array)), name: fileName(id) });
     }
     if (id === "failed") return new Response("unavailable", { status: 404 });
     if (url.searchParams.has("alt")) {
@@ -71,10 +72,22 @@ function mockDrive(t: TestContext, ids: string[]) {
       return new Response(id === "raced" ? "changed" : id);
     }
     if (id === "binary") return Response.json({ ...metadata(id, Buffer.from([0, 255])), name: "a.png", mimeType: "image/png" });
-    return Response.json(metadata(id));
+    return Response.json({ ...metadata(id), name: fileName(id) });
   });
   return { meta, stats, uploads, history, delayed };
 }
+
+test("Drive history keeps slashes, hyphens and literal percent escapes distinct", async t => {
+  const names: Record<string, [string, string]> = {
+    nested: ["a/b", "a%2Fb"], flat: ["a-b", "a-b"], literal: ["a%2Fb", "a%252Fb"],
+  };
+  const ids = Object.keys(names);
+  const { history } = mockDrive(t, ids, names);
+  const { historyJobId } = await resolveDriveConflicts("token", "encoding-test-root",
+    ids.map(fileId => ({ fileId, choice: "local", localContent: "updated" })));
+  assert.deepEqual((await conflictHistoryResult("encoding-test-root", historyJobId!))?.sort(), ids.sort());
+  assert.deepEqual(ids.map(id => reverseApplyDiff("updated", history.get(id)!)), ids);
+});
 
 test("ten current remote winners share one registry read and never write", async t => {
   const ids = Array.from({ length: 10 }, (_, i) => "doc" + i);

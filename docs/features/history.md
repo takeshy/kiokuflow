@@ -16,6 +16,8 @@ Edit history has two independent layers — local (IndexedDB) and remote (Drive)
 | **Local** | IndexedDB `editHistory` store | Client auto-save computes diffs from base to current content | Per-file: cleared on Push (including reverted files); all cleared on Full Pull |
 | **Remote** | Drive `.history.json` per file | Server computes diff between old Drive content and newly pushed content | Retained per edit history settings |
 
+Web, Obsidian and the Desktop Drive plugin use the same names under `history/files/`. They encode `%` as `%25` before encoding `/` as `%2F`. This keeps `a/b.md`, `a-b.md` and `a%2Fb.md` distinct. Earlier Web logs with flattened names are not migrated.
+
 The two layers are independent: local diffs are **not** uploaded to Drive. On Push, the server independently computes its own diff from the Drive-side old content vs the pushed new content and appends it to `.history.json`.
 
 ---

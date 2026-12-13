@@ -55,7 +55,8 @@ function generateId(): string {
 }
 
 function pathToHistoryFileName(filePath: string): string {
-  return filePath.replace(/\//g, "-") + ".history.json";
+  // Same escaping as Obsidian and Desktop. Escape literal % before slashes.
+  return filePath.replace(/%/g, "%25").replace(/\//g, "%2F") + ".history.json";
 }
 
 /**
@@ -67,8 +68,9 @@ async function findFileByName(
   fileName: string
 ): Promise<string | null> {
   const files = await listFiles(accessToken, folderId);
-  const found = files.find((f) => f.name === fileName);
-  return found?.id ?? null;
+  const matches = files.filter(f => f.name === fileName);
+  if (matches.length > 1) throw new Error("Duplicate history files");
+  return matches[0]?.id ?? null;
 }
 
 interface HistoryBatch {
@@ -86,7 +88,7 @@ export async function prepareHistoryBatch(token: string, root: string, paths: st
     if (ids.has(file.name)) ambiguous.add(file.name);
     ids.set(file.name, file.id);
   }
-  // Different paths can flatten to the same .history.json name.
+  // Never append to the same log concurrently within a batch.
   const seen = new Set<string>();
   for (const path of paths) {
     const name = pathToHistoryFileName(path);
@@ -116,19 +118,13 @@ async function loadHistoryFile(
     };
   }
 
-  try {
-    const content = await readFile(accessToken, fileId);
-    const history = JSON.parse(content) as EditHistoryFile;
-    if (batch && (history.path !== filePath || !Array.isArray(history.entries))) throw new Error("Invalid history file");
-    return { history, fileId };
-  } catch (error) {
-    // Never replace unreadable history with an empty log during batch writes.
-    if (batch) throw error;
-    return {
-      history: { version: 1, path: filePath, entries: [] },
-      fileId,
-    };
+  // A pre-encoding history for a/b.md may occupy the name for a-b.md.
+  // Never expose, overwrite or clear another file's history.
+  const history = JSON.parse(await readFile(accessToken, fileId)) as EditHistoryFile;
+  if (history.version !== 1 || history.path !== filePath || !Array.isArray(history.entries)) {
+    throw new Error("Invalid or mismatched history file");
   }
+  return { history, fileId };
 }
 
 /**
@@ -336,8 +332,7 @@ export async function clearHistory(
 ): Promise<void> {
   const historyFolderId = await ensureEditHistoryFolderId(accessToken, rootFolderId);
 
-  const historyFileName = pathToHistoryFileName(filePath);
-  const historyFileId = await findFileByName(accessToken, historyFolderId, historyFileName);
+  const { fileId: historyFileId } = await loadHistoryFile(accessToken, historyFolderId, filePath);
   if (historyFileId) {
     await deleteFile(accessToken, historyFileId);
   }
