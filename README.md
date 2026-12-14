@@ -146,7 +146,7 @@ kiokuflow is MIT-licensed and offers free core features with your own AI-provide
 | | Free | Lite — ¥300/month (≈$2) | Pro — ¥3,000/month (≈$20) | Business — ¥7,500/month (≈$50), per organization |
 |---|---|---|---|---|
 | Core reading, editing, dashboard and chat | ✓ | ✓ | ✓ | ✓ |
-| Upload limit | 20 MB/file | 5 GB/file | 5 GB/file | 5 GB/file |
+| Personal Drive upload limit | 5 GB/file | 5 GB/file | 5 GB/file | 5 GB/file |
 | External sync token (Obsidian / Desktop) | ✓ | ✓ | ✓ | ✓ |
 | PDF generation, temp edit URL | — | ✓ | ✓ | ✓ |
 | Firestore hybrid RAG, per-index Top K and optional Jev/Gemini reranking | — | ✓ | ✓ | ✓ |

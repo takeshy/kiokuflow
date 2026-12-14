@@ -84,7 +84,11 @@ test("local sync rebuilds missing disk data even when Drive reports registered f
     const url = new URL(String(input));
     if (url.hostname === "generativelanguage.googleapis.com") { embeddings++; return Response.json({ embeddings: [{ values: vector }] }); }
     assert.equal(url.hostname, "www.googleapis.com");
-    if (url.pathname.endsWith("/meta-file")) return Response.json({ version: 1, lastUpdatedAt: "2026-11-13T00:00:00Z", files: { "source-file": { name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-11-13T00:00:00Z", md5Checksum: "source-md5" } } });
+    if (url.pathname.endsWith("/meta-file")) return Response.json({ version: 1, lastUpdatedAt: "2026-11-13T00:00:00Z", files: {
+      "source-file": { name: "a.md", mimeType: "text/markdown", modifiedTime: "2026-11-13T00:00:00Z", md5Checksum: "source-md5", size: String(text.length) },
+      "too-large": { name: "large.pdf", mimeType: "application/pdf", modifiedTime: "", md5Checksum: "large", size: "20971521" },
+    } });
+    if (url.pathname.endsWith("/too-large")) assert.fail("Oversized RAG source fetched");
     if (url.pathname.endsWith("/source-file")) return new Response(text);
     if (url.pathname.endsWith("/settings-file")) return Response.json({ ...DEFAULT_USER_SETTINGS, ragSettings: { notes: savedSetting } });
     if ((url.searchParams.get("q") || "").includes("_sync-meta.json")) return Response.json({ files: [{ id: "meta-file", name: "_sync-meta.json", mimeType: "application/json" }] });
@@ -93,9 +97,10 @@ test("local sync rebuilds missing disk data even when Drive reports registered f
   const first = await smartSync("synthetic", "synthetic", savedSetting, root);
   assert.deepEqual(first.errors, []);
   assert.deepEqual(first.uploaded, ["a.md"]);
+  assert.deepEqual(first.skipped, ["large.pdf"]);
   assert.equal(embeddings, 1);
   const second = await smartSync("synthetic", "synthetic", { ...savedSetting, files: first.newFiles }, root);
-  assert.deepEqual(second.skipped, ["a.md"]);
+  assert.deepEqual(second.skipped, ["a.md", "large.pdf"]);
   assert.equal(embeddings, 1);
   await deleteStore(id, root);
   const third = await smartSync("synthetic", "synthetic", { ...savedSetting, files: first.newFiles }, root);

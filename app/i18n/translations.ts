@@ -773,6 +773,7 @@ export interface TranslationStrings {
   "contextMenu.importGoogleWorkspacePrompt": string;
   "contextMenu.importGoogleWorkspaceInvalid": string;
   "contextMenu.importGooglePickerMissingKey": string;
+  "contextMenu.importNeedsSync": string;
   "contextMenu.importFailed": string;
   "contextMenu.importDuplicatePaths": string;
   "contextMenu.downloadZip": string;
@@ -953,6 +954,11 @@ export interface TranslationStrings {
 
   // File tree - new file dialog
   "fileTree.newFile": string;
+  "fileTree.creating": string;
+  "fileTree.locating": string;
+  "fileTree.skipLocation": string;
+  "fileTree.createFailed": string;
+  "fileTree.pathTaken": string;
   "fileTree.fileName": string;
   "fileTree.fileNamePlaceholder": string;
   "fileTree.fileNameDefault": string;
@@ -1411,7 +1417,6 @@ export interface TranslationStrings {
   "settings.hubwork.featurePdfGeneration": string;
   "settings.hubwork.featureCalendar": string;
   "settings.hubwork.featureTempUploadUrl": string;
-  "settings.hubwork.featureMaxFileSize5gb": string;
   "settings.hubwork.featureAllLiteFeatures": string;
   "settings.hubwork.featureGoogleSheetsCrud": string;
   "settings.hubwork.featureStaticPageHosting": string;
@@ -2333,6 +2338,7 @@ const en: TranslationStrings = {
   "contextMenu.importGoogleWorkspacePrompt": "Paste a Google Docs or Sheets URL, or file ID.",
   "contextMenu.importGoogleWorkspaceInvalid": "Enter a valid Google Docs or Sheets URL or file ID.",
   "contextMenu.importGooglePickerMissingKey": "Google Picker API key is not configured. Set GOOGLE_PICKER_API_KEY.",
+  "contextMenu.importNeedsSync": "Sync local changes to {name} before replacing it with a large file.",
   "contextMenu.importFailed": "Failed to import.",
   "contextMenu.importDuplicatePaths": "Import contains duplicate paths: {name}",
   "contextMenu.downloadZip": "Download as ZIP",
@@ -2513,6 +2519,11 @@ const en: TranslationStrings = {
 
   // File tree - new file dialog
   "fileTree.newFile": "New File",
+  "fileTree.creating": "Creating…",
+  "fileTree.locating": "Getting location…",
+  "fileTree.skipLocation": "Skip location",
+  "fileTree.createFailed": "Could not create the file.",
+  "fileTree.pathTaken": "{name} already exists. Choose another name or refresh the file list.",
   "fileTree.fileName": "File name",
   "fileTree.fileNamePlaceholder": "",
   "fileTree.fileNameDefault": "Default: {name}",
@@ -2971,7 +2982,6 @@ const en: TranslationStrings = {
   "settings.hubwork.featurePdfGeneration": "PDF Generation",
   "settings.hubwork.featureCalendar": "Calendar",
   "settings.hubwork.featureTempUploadUrl": "Temp Upload URL",
-  "settings.hubwork.featureMaxFileSize5gb": "Max File Size: 5 GB",
   "settings.hubwork.featureAllLiteFeatures": "All Premium features",
   "settings.hubwork.featureGoogleSheetsCrud": "Google Sheets CRUD",
   "settings.hubwork.featureStaticPageHosting": "Static Page Hosting (CDN)",
@@ -3893,6 +3903,7 @@ const ja: TranslationStrings = {
   "contextMenu.importGoogleWorkspacePrompt": "Google Docs または Sheets のURL、またはファイルIDを貼り付けてください。",
   "contextMenu.importGoogleWorkspaceInvalid": "有効な Google Docs / Sheets のURLまたはファイルIDを入力してください。",
   "contextMenu.importGooglePickerMissingKey": "Google Picker APIキーが設定されていません。GOOGLE_PICKER_API_KEY を設定してください。",
+  "contextMenu.importNeedsSync": "大きなファイルで上書きする前に、{name} の変更を同期してください。",
   "contextMenu.importFailed": "インポートに失敗しました。",
   "contextMenu.importDuplicatePaths": "インポート対象に重複したパスがあります: {name}",
   "contextMenu.downloadZip": "ZIPでダウンロード",
@@ -4073,6 +4084,11 @@ const ja: TranslationStrings = {
 
   // File tree - new file dialog
   "fileTree.newFile": "新規ファイル",
+  "fileTree.creating": "作成中…",
+  "fileTree.locating": "位置情報を取得中…",
+  "fileTree.skipLocation": "位置情報をスキップ",
+  "fileTree.createFailed": "ファイルを作成できませんでした。",
+  "fileTree.pathTaken": "{name} はすでに存在します。別の名前を指定するか、ファイル一覧を更新してください。",
   "fileTree.fileName": "ファイル名",
   "fileTree.fileNamePlaceholder": "",
   "fileTree.fileNameDefault": "デフォルト: {name}",
@@ -4531,7 +4547,6 @@ const ja: TranslationStrings = {
   "settings.hubwork.featurePdfGeneration": "PDF生成",
   "settings.hubwork.featureCalendar": "カレンダー",
   "settings.hubwork.featureTempUploadUrl": "一時アップロードURL",
-  "settings.hubwork.featureMaxFileSize5gb": "最大ファイルサイズ: 5 GB",
   "settings.hubwork.featureAllLiteFeatures": "Premiumの全機能",
   "settings.hubwork.featureGoogleSheetsCrud": "Google Sheets CRUD",
   "settings.hubwork.featureStaticPageHosting": "静的ページ配信（CDN）",

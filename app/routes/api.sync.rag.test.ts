@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RAG_EMBEDDING_MODEL } from "~/services/rag-index.server";
-import { handleRagAction } from "~/services/sync-rag.server";
-import { DEFAULT_RAG_SETTING, DEFAULT_RAG_STORE_KEY } from "~/types/settings";
+import { handleRagAction, defaultRagDeps } from "~/services/sync-rag.server";
+import { DEFAULT_RAG_SETTING, DEFAULT_RAG_STORE_KEY, DEFAULT_USER_SETTINGS } from "~/types/settings";
 
 test("ragRegister -> ragSave -> ragRetryPending uses bytes", async () => {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -14,6 +14,7 @@ test("ragRegister -> ragSave -> ragRetryPending uses bytes", async () => {
 
   const capturedContents: Array<unknown> = [];
   const deps = {
+    authorizeFile: async () => ({ size: "4" }),
     getSettings: async () => settings,
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     saveSettings: async (_accessToken: string, _rootFolderId: string, next: any) => {
@@ -37,7 +38,7 @@ test("ragRegister -> ragSave -> ragRetryPending uses bytes", async () => {
       files: {
         file999: {
           name: "pending.pdf",
-          mimeType: "application/pdf",
+          mimeType: "application/pdf", size: "4",
           md5Checksum: "",
           modifiedTime: new Date().toISOString(),
         },
@@ -444,4 +445,39 @@ test("ragSave does not overwrite pending fileId with null pending update", async
   assert.equal(saveData.ok, true);
   assert.equal(settings.ragSettings[DEFAULT_RAG_STORE_KEY].files["docs/spec.md"]?.status, "pending");
   assert.equal(settings.ragSettings[DEFAULT_RAG_STORE_KEY].files["docs/spec.md"]?.fileId, "doc-existing");
+});
+
+test("RAG registration and retry remove oversized replacements without reading any file bytes", async () => {
+  const settings = structuredClone(DEFAULT_USER_SETTINGS);
+  settings.ragRegistrationOnPush = true;
+  const setting = settings.ragSettings[DEFAULT_RAG_STORE_KEY] = structuredClone(DEFAULT_RAG_SETTING);
+  setting.storeName = "test-store";
+  const large = { name: "book.pdf", size: "20971521", mimeType: "application/pdf", modifiedTime: "", md5Checksum: "" };
+  const removed: string[] = [];
+  let reads = 0;
+  const deps = {
+    ...defaultRagDeps,
+    assertRagAccess: async () => {},
+    isCurrentRagIndex: () => true,
+    getSettings: async () => settings,
+    saveSettings: async () => {},
+    authorizeFile: async () => large,
+    rebuildSyncMeta: async () => ({ files: { id: large }, lastUpdatedAt: "" }),
+    deleteSingleFileFromRag: async (_key: string, id: string) => { removed.push(id); return true; },
+    readFileBytes: async () => { reads++; throw new Error("unexpected media request"); },
+  };
+  const ctx = {
+    validTokens: { accessToken: "synthetic", rootFolderId: "root", geminiApiKey: "test" },
+    jsonWithCookie: (body: unknown) => Response.json(body),
+  };
+  setting.files[large.name] = { status: "registered", fileId: "old", checksum: "old", uploadedAt: 1 };
+  const result = await handleRagAction("ragRegister", { fileId: "id", fileName: large.name }, ctx, deps);
+  assert.equal((await result.json()).reason, "file-too-large");
+  assert.equal(setting.files[large.name], undefined);
+  setting.files[large.name] = { status: "pending", fileId: "retry", checksum: "", uploadedAt: 1 };
+  const retry = await handleRagAction("ragRetryPending", {}, ctx, deps);
+  assert.equal((await retry.json()).stillPending, 0);
+  assert.equal(setting.files[large.name], undefined);
+  assert.deepEqual(removed, ["old", "retry"]);
+  assert.equal(reads, 0);
 });

@@ -1,20 +1,13 @@
 import { useState, useCallback, useRef } from "react";
 import type { Dispatch, SetStateAction, RefObject } from "react";
 import {
-  getCachedFile,
-  setCachedFile,
-  getCachedRemoteMeta,
   renameCachedFile,
-  getLocalSyncMeta,
-  setLocalSyncMeta,
   type CachedTreeNode,
   type CachedRemoteMeta,
 } from "~/services/indexeddb-cache";
 import { trackWikiRenames } from "~/services/wiki-rename";
-import { saveLocalEdit } from "~/services/edit-history-local";
 import { STORAGE_DRAG_MIME } from "~/types/storage-drag";
-import { shouldTreatAsBinaryFile } from "~/services/sync-client-utils";
-import { migrateNewFileId, findFileByPath } from "~/utils/file-tree-operations";
+import { migrateNewFileId } from "~/utils/file-tree-operations";
 import {
   findFullFileName,
   findNodeById,
@@ -24,9 +17,7 @@ import {
   moveNodeInTree,
 } from "~/utils/tree-helpers";
 import type { TranslationStrings } from "~/i18n/translations";
-import type { UploadFile, UploadReturn } from "~/hooks/useFileUpload";
-import { getUploadFileName } from "~/hooks/useFileUpload";
-import { fileToBase64 } from "~/utils/file-bytes";
+import type { UploadFile } from "~/hooks/useFileUpload";
 
 interface UseTreeDragDropParams {
   treeItems: CachedTreeNode[];
@@ -38,7 +29,7 @@ interface UseTreeDragDropParams {
   clearBusy: (ids: string[]) => void;
   fetchAndCacheTree: (refresh?: boolean) => Promise<void>;
   updateTreeFromMeta: (metaData: { lastUpdatedAt: string; files: CachedRemoteMeta["files"] }) => Promise<void>;
-  upload: (files: File[], folderId: string, namePrefix?: string, replaceMap?: Record<string, string>) => Promise<UploadReturn>;
+  importFilesToFolder: (files: File[], folderId: string, options: { expandZip: boolean }) => Promise<void>;
   setExpandedFolders: Dispatch<SetStateAction<Set<string>>>;
   t: (key: keyof TranslationStrings) => string;
   scrollContainerRef: RefObject<HTMLDivElement | null>;
@@ -98,7 +89,7 @@ export function useTreeDragDrop({
   clearBusy,
   fetchAndCacheTree,
   updateTreeFromMeta,
-  upload,
+  importFilesToFolder,
   setExpandedFolders,
   t,
   scrollContainerRef,
@@ -457,156 +448,9 @@ export function useTreeDragDrop({
       }
       if (files.length === 0) return;
 
-      // For virtual folders, add path prefix to uploaded file names
-      const namePrefix = folderId.startsWith("vfolder:") ? getFolderPath(folderId) : undefined;
-
-      // Check for duplicates
-      const duplicates: { file: File; existing: CachedTreeNode; uploadName: string; fullPath: string }[] = [];
-      for (const file of files) {
-        const uploadName = getUploadFileName(file);
-        const fullPath = namePrefix ? `${namePrefix}/${uploadName}` : uploadName;
-        const existing = findFileByPath(treeItems, fullPath);
-        if (existing) duplicates.push({ file, existing, uploadName, fullPath });
-      }
-      if (duplicates.length > 0) {
-        const names = duplicates.map((d) => d.fullPath).join(", ");
-        const msg = t("contextMenu.fileAlreadyExists").replace("{name}", names);
-        if (!confirm(msg)) return;
-      }
-
-      // Split duplicates into text and binary
-      const duplicateSet = new Set(duplicates.map((d) => d.file));
-      const textDuplicates = duplicates.filter((d) => !shouldTreatAsBinaryFile(d.fullPath, d.existing.mimeType));
-      const binaryDuplicates = duplicates.filter((d) => shouldTreatAsBinaryFile(d.fullPath, d.existing.mimeType));
-      const newFiles = files.filter((f) => !duplicateSet.has(f));
-
-      // Handle text duplicates: local cache update only (yellow dot)
-      for (const { file, existing, fullPath } of textDuplicates) {
-        const content = await file.text();
-        const rawContentBase64 = await fileToBase64(file);
-        // saveLocalEdit must be called BEFORE setCachedFile (reads old content from cache)
-        const saved = await saveLocalEdit(existing.id, fullPath, content);
-        if (!saved) continue; // Content unchanged — skip
-        const existingCache = await getCachedFile(existing.id);
-        await setCachedFile({
-          fileId: existing.id,
-          content,
-          rawContentBase64,
-          md5Checksum: existingCache?.md5Checksum ?? "",
-          modifiedTime: new Date().toISOString(),
-          cachedAt: Date.now(),
-          fileName: fullPath,
-        });
-        window.dispatchEvent(new CustomEvent("file-modified", { detail: { fileId: existing.id } }));
-        if (existing.id === activeFileId) {
-          window.dispatchEvent(new CustomEvent("files-pulled", { detail: { fileIds: [existing.id] } }));
-        }
-      }
-
-      // Handle binary duplicates: server update via replaceMap (green dot)
-      if (binaryDuplicates.length > 0) {
-        const replaceMap: Record<string, string> = {};
-        const binaryFiles = binaryDuplicates.map((d) => {
-          replaceMap[d.uploadName] = d.existing.id;
-          return d.file;
-        });
-        const result = await upload(binaryFiles, rootFolderId, namePrefix, replaceMap);
-        if (result.ok) {
-          await fetchAndCacheTree();
-          const meta = await getCachedRemoteMeta();
-          // Cache binary content as base64 and update localSyncMeta — only for files that succeeded
-          const localMeta = await getLocalSyncMeta();
-          for (const { file, existing, uploadName } of binaryDuplicates) {
-            if (result.failedNames.has(uploadName)) continue;
-            const base64 = await fileToBase64(file);
-            const rm = meta?.files?.[existing.id];
-            await setCachedFile({
-              fileId: existing.id,
-              content: base64,
-              md5Checksum: rm?.md5Checksum ?? "",
-              modifiedTime: rm?.modifiedTime ?? "",
-              cachedAt: Date.now(),
-              fileName: rm?.name ?? uploadName,
-              encoding: "base64",
-            });
-            window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId: existing.id } }));
-            if (localMeta) {
-              localMeta.files[existing.id] = {
-                md5Checksum: rm?.md5Checksum ?? "",
-                modifiedTime: rm?.modifiedTime ?? "",
-                name: rm?.name,
-                size: rm?.size,
-              };
-            }
-          }
-          if (localMeta) {
-            localMeta.lastUpdatedAt = new Date().toISOString();
-            await setLocalSyncMeta(localMeta);
-          }
-        }
-      }
-
-      // Handle new files (no duplicates): normal upload
-      if (newFiles.length > 0) {
-        const result = await upload(newFiles, rootFolderId, namePrefix);
-        if (result.ok) {
-          // Register every uploaded file (text + binary) in localSyncMeta
-          // BEFORE fetchAndCacheTree. buildTreeFromMeta's local-first filter
-          // hides remote entries that aren't tracked locally, so skipping this
-          // leaves newly uploaded files invisible until the next sync.
-          // Use uploaded.mimeType (from Drive API) instead of file.type (browser, unreliable)
-          const localMeta = await getLocalSyncMeta();
-          for (const file of newFiles) {
-            const uploadName = getUploadFileName(file);
-            const uploaded = result.fileMap.get(uploadName);
-            if (!uploaded) continue;
-            if (shouldTreatAsBinaryFile(uploaded.name ?? uploadName, uploaded.mimeType)) {
-              const base64 = await fileToBase64(file);
-              await setCachedFile({
-                fileId: uploaded.id,
-                content: base64,
-                md5Checksum: uploaded.md5Checksum ?? "",
-                modifiedTime: uploaded.modifiedTime ?? "",
-                cachedAt: Date.now(),
-                fileName: uploaded.name ?? uploadName,
-                encoding: "base64",
-              });
-            } else {
-              const content = await file.text();
-              const rawContentBase64 = await fileToBase64(file);
-              await setCachedFile({
-                fileId: uploaded.id,
-                content,
-                rawContentBase64,
-                md5Checksum: uploaded.md5Checksum ?? "",
-                modifiedTime: uploaded.modifiedTime ?? "",
-                cachedAt: Date.now(),
-                fileName: uploaded.name ?? uploadName,
-              });
-            }
-            window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId: uploaded.id } }));
-            if (localMeta) {
-              localMeta.files[uploaded.id] = {
-                md5Checksum: uploaded.md5Checksum ?? "",
-                modifiedTime: uploaded.modifiedTime ?? "",
-                name: uploaded.name,
-              };
-            }
-          }
-          if (localMeta) {
-            localMeta.lastUpdatedAt = new Date().toISOString();
-            await setLocalSyncMeta(localMeta);
-          }
-          await fetchAndCacheTree();
-        }
-      }
-
-      // Expand folder if dropping into a subfolder
-      if (folderId !== rootFolderId && (newFiles.length > 0 || binaryDuplicates.length > 0 || textDuplicates.length > 0)) {
-        setExpandedFolders((prev) => new Set(prev).add(folderId));
-      }
+      await importFilesToFolder(files, folderId, { expandZip: false });
     },
-    [upload, rootFolderId, fetchAndCacheTree, handleMoveItem, handleMoveMultipleItems, treeItems, t, activeFileId, setExpandedFolders]
+    [importFilesToFolder, handleMoveItem, handleMoveMultipleItems]
   );
 
   const handleTreeDragOver = useCallback((e: React.DragEvent) => {

@@ -167,3 +167,16 @@ test("Office text extraction preserves Word paragraphs and Excel shared strings"
   assert.match(extractOfficeText("a.xlsx", sheet)!, /Revenue.*42/);
   assert.throws(() => extractOfficeText("a.doc", new Uint8Array()), /Convert legacy/);
 });
+
+test("workflow RAG checks Drive metadata before downloading a file with unknown size", async t => {
+  const { uploadDriveFile, exceedsDriveRagLimit } = await import("./rag-index.server");
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: unknown) => {
+    calls.push(String(url));
+    return Response.json({ id: "large", size: "5368709120" });
+  });
+  assert.equal(await exceedsDriveRagLimit("token", "exact", "20971520"), false);
+  await assert.rejects(uploadDriveFile("key", "token", "large", "book.pdf", "index"), /exceeds 20 MB/);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /files\/large\?fields=/);
+});

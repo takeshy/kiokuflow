@@ -36,7 +36,7 @@ test("local PDF and edit-URL operations pass Premium checks without a subscripti
   assert.match((await temp.json()).error, /Missing/);
 });
 
-test("local uploads receive the Premium size limit using only the user's Drive", async t => {
+test("local uploads use the shared Drive limit without a subscription lookup", async t => {
   local(t);
   const calls: string[] = [];
   t.mock.method(globalThis, "fetch", async (input: unknown) => {
@@ -87,4 +87,28 @@ test("local external sync token export works and runtime flags never enter Drive
   assert.equal(Object.hasOwn(written!, "localMode"), false);
   process.env.KIOKUFLOW_RUNTIME = "hosted";
   assert.equal((await getSettings("synthetic-access", "local-root")).localMode, false);
+});
+
+test("hosted personal Drive accepts 5 GiB without a plan lookup and rejects one extra byte", async t => {
+  const previous = process.env.KIOKUFLOW_RUNTIME;
+  process.env.KIOKUFLOW_RUNTIME = "hosted";
+  t.after(() => {
+    if (previous === undefined) delete process.env.KIOKUFLOW_RUNTIME;
+    else process.env.KIOKUFLOW_RUNTIME = previous;
+  });
+  const lookup = t.mock.method(Firestore.prototype, "collection", () => assert.fail("Unexpected plan lookup"));
+  const lengths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: unknown, init: RequestInit) => {
+    assert.match(String(input), /upload\/drive\/v3\/files/);
+    lengths.push(new Headers(init.headers).get("X-Upload-Content-Length")!);
+    return new Response(null, { headers: { Location: "https://www.googleapis.com/upload/drive/v3/files?upload_id=synthetic" } });
+  });
+  const start = async (size: number) => uploadAction(args(await request("/api/drive/upload-resumable", {
+    intent: "create-session", clientPath: "book.pdf", size, mimeType: "application/pdf",
+  })));
+  assert.equal((await start(20 * 1024 ** 2 + 1)).status, 200);
+  assert.equal((await start(5 * 1024 ** 3)).status, 200);
+  assert.equal((await start(5 * 1024 ** 3 + 1)).status, 413);
+  assert.deepEqual(lengths, ["20971521", "5368709120"]);
+  assert.equal(lookup.mock.callCount(), 0);
 });

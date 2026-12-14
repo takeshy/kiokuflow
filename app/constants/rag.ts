@@ -1,3 +1,5 @@
+export const RAG_FILE_LIMIT_BYTES = 20 * 1024 * 1024;
+
 /** Extensions eligible for Firestore embedding RAG. */
 export const RAG_ELIGIBLE_EXTENSIONS = new Set([
   // text

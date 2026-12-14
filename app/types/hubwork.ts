@@ -128,7 +128,7 @@ export function isHubworkFeatureAvailable(account: HubworkAccount): boolean {
   return account.accountStatus === "enabled" && account.billingStatus !== "canceled";
 }
 
-/** Check if account has paid features (Gmail, 5 GB uploads, etc.) — lite or above. */
+/** Check if account has paid features (Gmail, temporary upload URLs, etc.) — lite or above. */
 export function hasPaidFeatures(account: HubworkAccount): boolean {
   return account.accountStatus === "enabled" && account.billingStatus !== "canceled" && !!account.plan;
 }

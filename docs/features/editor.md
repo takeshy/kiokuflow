@@ -38,7 +38,7 @@ The file tree toolbar provides a **New File** button that opens a creation dialo
 
 - Both options apply only to `.md` files; for other file types they are ignored and no metadata is inserted
 - Checkbox preferences are saved to `localStorage` and restored on the next file creation
-- Geolocation uses the Web Geolocation API with a 10-second timeout; silently skipped on failure
+- The dialog shows progress and accepts one submission at a time. Choose **Skip location** to open the file without coordinates. Geolocation also skips on failure or after a 10-second timeout.
 - Default file name follows the format `YYYY/MM/DD_HH_MM_SS`
 
 ### Using Location Data with AI Chat

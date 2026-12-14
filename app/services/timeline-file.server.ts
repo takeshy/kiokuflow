@@ -1,34 +1,20 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { getFirestore, isFirestoreAvailable } from "./firestore.server";
-import { findFilesByExactName, getFileMetadata, type DriveFile } from "./google-drive.server";
+import { findFilesByExactName, type DriveFile } from "./google-drive.server";
+import { createReservedDriveFile, generateDriveFileId } from "./reserved-drive-file.server";
 import { readTimelineDriveSnapshot, writeTimelineDriveSnapshot } from "./timeline-drive-snapshot.server";
 import { mergeTimelineSnapshots } from "./timeline-snapshot-merge";
 import { parseTimeline, serializeTimeline } from "./timeline-format";
 import { parseMemoFile } from "../dashboard/memo/memoTimeline";
 import type { Firestore } from "@google-cloud/firestore";
 
-const API = "https://www.googleapis.com/drive/v3";
-const FIELDS = "id,name,mimeType,parents,trashed,md5Checksum,modifiedTime,createdTime,size";
 // Credential-less, single-server installations still share reservations between
 // requests. Hosted instances elect a durable ID in a Firestore transaction.
 const localReservations = new Map<string, Promise<string>>();
 
-async function driveFetch(token: string, url: string, init: RequestInit = {}): Promise<Response> {
-  return fetch(url, { ...init, headers: { ...Object.fromEntries(new Headers(init.headers)), Authorization: `Bearer ${token}` },
-    signal: init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(30_000)]) : AbortSignal.timeout(30_000) });
-}
-
-async function generateId(token: string, signal: AbortSignal): Promise<string> {
-  const response = await driveFetch(token, `${API}/files/generateIds?count=1&space=drive&type=files`, { signal });
-  if (!response.ok) throw new Error(`Cannot reserve Timeline file ID (${response.status})`);
-  const { ids } = await response.json() as { ids?: string[] };
-  if (!ids?.[0]) throw new Error("Drive did not return a Timeline file ID");
-  return ids[0];
-}
-
 export async function reserveTimelineFileId(token: string, root: string, name: string, signal: AbortSignal, deps: {
-  database: () => Firestore | null; generate: typeof generateId;
-} = { database: () => isFirestoreAvailable() ? getFirestore() : null, generate: generateId }): Promise<string> {
+  database: () => Firestore | null; generate: typeof generateDriveFileId;
+} = { database: () => isFirestoreAvailable() ? getFirestore() : null, generate: generateDriveFileId }): Promise<string> {
   const key = createHash("sha256").update(JSON.stringify([root, name])).digest("hex");
   const db = deps.database();
   if (!db) {
@@ -51,18 +37,12 @@ export async function reserveTimelineFileId(token: string, root: string, name: s
   });
 }
 
-/** A pre-generated ID makes even a lost create response safe to retry. */
 export async function createReservedTimelineFile(token: string, root: string, name: string, id: string, signal: AbortSignal): Promise<DriveFile> {
-  const boundary = `timeline-${randomUUID()}`;
-  const metadata = { id, name, parents: [root], mimeType: name.endsWith(".json") ? "application/json" : "text/markdown",
-    appProperties: { kiokuflowSource: "timeline" } };
-  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(metadata)}\r\n--${boundary}\r\nContent-Type: ${metadata.mimeType}\r\n\r\n\r\n--${boundary}--\r\n`;
-  const response = await driveFetch(token, `https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=${FIELDS}`, {
-    method: "POST", headers: { "Content-Type": `multipart/related; boundary=${boundary}` }, body, signal,
+  const result = await createReservedDriveFile(token, root, name, id, signal, {
+    mimeType: name.endsWith(".json") ? "application/json" : "text/markdown",
+    content: "", timeline: true,
   });
-  if (response.status === 409) return getFileMetadata(token, id, { signal });
-  if (!response.ok) throw new Error(`Cannot create Timeline file (${response.status})`);
-  return response.json() as Promise<DriveFile>;
+  return result.file;
 }
 
 export const timelineFileDependencies = {

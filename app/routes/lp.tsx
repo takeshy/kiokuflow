@@ -90,8 +90,7 @@ interface LpStrings {
   premiumBusinessPrice: string;
   premiumFreeTag: string;
   premiumFeatureUpload: string;
-  premiumFeatureUploadFree: string;
-  premiumFeatureUploadPaid: string;
+  premiumFeatureUploadLimit: string;
   premiumFeatureRag: string;
   premiumFeatureInteractions: string;
   premiumFeatureInteractionsDesc: string;
@@ -205,7 +204,7 @@ const en: LpStrings = {
   footerManual: "Manual",
   footerContact: "Contact",
   premiumTitle: "Premium Plans",
-  premiumIntro: "kiokuflow is useful on the free plan by default. Premium adds features that need heavier server-side processing, such as embedding RAG, streaming files over 20 MB, temporary upload/edit URLs. AI, embedding and reranking API usage is billed separately by the selected provider.",
+  premiumIntro: "kiokuflow is useful on the free plan by default. Premium adds features that need heavier server-side processing, such as embedding RAG and temporary upload/edit URLs. AI, embedding and reranking API usage is billed separately by the selected provider.",
   premiumFree: "Free",
   premiumLite: "Lite",
   premiumPro: "Pro",
@@ -214,9 +213,8 @@ const en: LpStrings = {
   premiumProPrice: "$20/mo",
   premiumBusinessPrice: "$50/mo per org (incl. $30 Vertex AI budget)",
   premiumFreeTag: "$0",
-  premiumFeatureUpload: "Max File Size",
-  premiumFeatureUploadFree: "20 MB",
-  premiumFeatureUploadPaid: "5 GB",
+  premiumFeatureUpload: "Personal Drive upload limit per file",
+  premiumFeatureUploadLimit: "5 GB",
   premiumFeatureRag: "Firestore hybrid RAG + optional Jev/Gemini reranking",
   premiumFeatureInteractions: "Interactions API Chat",
   premiumFeatureInteractionsDesc: "Multi-round AI chat with server-side proxy — supports function calling, RAG, and web search simultaneously in a single conversation.",
@@ -337,7 +335,7 @@ const ja: LpStrings = {
   footerManual: "マニュアル",
   footerContact: "お問い合わせ",
   premiumTitle: "有料プラン",
-  premiumIntro: "kiokuflow は基本的に無料プランで便利に使えます。プレミアムプランでは、embeddingによるRAG検索、1ファイルが20MBを超えるストリーミング、一時アップロード URL など、サーバー側の処理負担がかかる機能を利用できます。AI・embedding・リランキングのAPI利用料は、選択したプロバイダーで別途かかります。",
+  premiumIntro: "kiokuflow は基本的に無料プランで便利に使えます。プレミアムプランでは、embeddingによるRAG検索や一時アップロード URL など、サーバー側の処理負担がかかる機能を利用できます。AI・embedding・リランキングのAPI利用料は、選択したプロバイダーで別途かかります。",
   premiumFree: "Free",
   premiumLite: "Lite",
   premiumPro: "Pro",
@@ -346,9 +344,8 @@ const ja: LpStrings = {
   premiumProPrice: "¥3,000/月（税込）",
   premiumBusinessPrice: "¥7,500/月（税込・組織単位・Vertex AI利用枠 $30分込み）",
   premiumFreeTag: "¥0",
-  premiumFeatureUpload: "1ファイル最大サイズ",
-  premiumFeatureUploadFree: "20 MB",
-  premiumFeatureUploadPaid: "5 GB",
+  premiumFeatureUpload: "個人Driveへのアップロード上限（1ファイル）",
+  premiumFeatureUploadLimit: "5 GB",
   premiumFeatureRag: "Firestore hybrid RAG・任意のJev／Geminiリランキング",
   premiumFeatureInteractions: "Interactions API チャット",
   premiumFeatureInteractionsDesc: "サーバー経由のマルチラウンド AI チャット。ファンクションコール・RAG・Web検索を1つの会話で同時に利用可能。",
@@ -563,7 +560,7 @@ export default function LandingPage() {
           {/* Feature comparison */}
           {(() => {
             const features: { label: string; free: boolean | string; lite: boolean | string; pro: boolean | string; business: boolean | string }[] = [
-              { label: s.premiumFeatureUpload, free: s.premiumFeatureUploadFree, lite: s.premiumFeatureUploadPaid, pro: s.premiumFeatureUploadPaid, business: s.premiumFeatureUploadPaid },
+              { label: s.premiumFeatureUpload, free: s.premiumFeatureUploadLimit, lite: s.premiumFeatureUploadLimit, pro: s.premiumFeatureUploadLimit, business: s.premiumFeatureUploadLimit },
               { label: s.premiumFeatureRag, free: false, lite: true, pro: true, business: true },
               { label: s.premiumFeatureInteractions, free: false, lite: true, pro: true, business: true },
               { label: s.premiumFeaturePdf, free: false, lite: true, pro: true, business: true },

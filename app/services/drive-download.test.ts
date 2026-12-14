@@ -1,3 +1,4 @@
+import "fake-indexeddb/auto";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { downloadDriveFileDirect, fetchDriveFileDirect } from "./drive-download";
@@ -57,4 +58,41 @@ test("large Drive download streams to the selected file", async () => {
     globalThis.fetch = originalFetch;
     globalThis.window = originalWindow;
   }
+});
+
+test("folder ZIP streams uncached entries from Drive with one token and preserves local drafts", async t => {
+  const { downloadFolderZip } = await import("./folder-download");
+  const { setCachedFile } = await import("./indexeddb-cache-drive");
+  const { ZipReader, Uint8ArrayReader, TextWriter } = await import("@zip.js/zip.js/lib/zip-native.js");
+  const originalWindow = globalThis.window;
+  t.after(() => { globalThis.window = originalWindow; });
+  const chunks: Uint8Array[] = [];
+  globalThis.window = {
+    showSaveFilePicker: async ({ suggestedName }: { suggestedName: string }) => {
+      assert.equal(suggestedName, "notes.zip");
+      return { createWritable: async () => new WritableStream<Uint8Array>({ write(chunk) { chunks.push(chunk); } }) };
+    },
+  } as unknown as Window & typeof globalThis;
+  const calls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: unknown) => {
+    const url = String(input);
+    calls.push(url);
+    if (url === "/api/google/picker") return Response.json({ accessToken: "synthetic" });
+    assert.match(url, /^https:\/\/www.googleapis.com\/drive\/v3\/files\//);
+    return new Response(url.includes("one") ? "first" : "second");
+  });
+  await setCachedFile({ fileId: "new:draft", content: "unsynced", cachedAt: 1, modifiedTime: "", md5Checksum: "" });
+  const entry = (id: string) => ({ id, name: id.split(":").pop() + ".txt", mimeType: "text/plain", isFolder: false });
+  await downloadFolderZip({ id: "vfolder:notes", name: "notes", mimeType: "", isFolder: true,
+    children: [entry("new:draft"), entry("one"), { id: "vfolder:notes/sub", name: "sub", mimeType: "", isFolder: true, children: [entry("two")] }],
+  });
+  assert.equal(calls.length, 3);
+  const archive = new ZipReader(new Uint8ArrayReader(Buffer.concat(chunks)), { useWebWorkers: false });
+  const entries = await archive.getEntries();
+  const files: Record<string, string> = {};
+  for (const item of entries) {
+    if (!item.directory) files[item.filename] = await item.getData(new TextWriter(), { checkSignature: true });
+  }
+  await archive.close();
+  assert.deepEqual(files, { "draft.txt": "unsynced", "one.txt": "first", "sub/two.txt": "second" });
 });

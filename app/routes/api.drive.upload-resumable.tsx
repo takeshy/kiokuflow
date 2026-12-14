@@ -1,4 +1,4 @@
-import { isLocalRuntime } from "~/services/app-runtime.server";
+import { DRIVE_UPLOAD_LIMIT_BYTES, isValidDriveUploadSize } from "~/constants/upload";
 import type { Route } from "./+types/api.drive.upload-resumable";
 import { requireAuth } from "~/services/session.server";
 import { getValidTokens } from "~/services/google-auth.server";
@@ -9,9 +9,6 @@ import {
 } from "~/services/google-drive.server";
 import { upsertFileInMeta, upsertFilesInMeta } from "~/services/sync-meta.server";
 import { parallelProcess } from "~/utils/parallel";
-
-const MAX_FILE_SIZE_FREE = 20 * 1024 * 1024; // 20MB per file (free)
-const MAX_FILE_SIZE_PAID = 5 * 1024 * 1024 * 1024; // 5GB per file (Drive API limit)
 
 function sanitizeDrivePath(path: string): string {
   return path
@@ -31,18 +28,6 @@ function guessUploadMimeType(fileName: string, requestedMimeType: string | null 
   if (lower.endsWith(".dashboard")) return "text/yaml";
   if (lower.endsWith(".yaml") || lower.endsWith(".yml")) return "text/yaml";
   return requestedMimeType || "application/octet-stream";
-}
-
-async function getMaxFileSize(rootFolderId: string, email?: string | null): Promise<number> {
-  if (isLocalRuntime()) return MAX_FILE_SIZE_PAID;
-  try {
-    const { getAccountByRootFolderIdOrEmail } = await import("~/services/hubwork-accounts.server");
-    const account = await getAccountByRootFolderIdOrEmail(rootFolderId, email);
-    if (account?.plan) return MAX_FILE_SIZE_PAID;
-  } catch {
-    // Treat lookup failures as free tier.
-  }
-  return MAX_FILE_SIZE_FREE;
 }
 
 export async function action({ request }: Route.ActionArgs) {
@@ -103,12 +88,10 @@ export async function action({ request }: Route.ActionArgs) {
       return Response.json({ error: "Invalid file path" }, { status: 400, headers: responseHeaders });
     }
 
-    const size = Number(body.size ?? 0);
-    const maxFileSize = await getMaxFileSize(validTokens.rootFolderId, validTokens.email);
-    if (!Number.isFinite(size) || size < 0 || size > maxFileSize) {
-      const limitMB = Math.round(maxFileSize / 1024 / 1024);
+    const size = Number(body.size);
+    if (!isValidDriveUploadSize(size)) {
       return Response.json(
-        { error: `File too large (${(size / 1024 / 1024).toFixed(1)}MB). Max ${limitMB}MB per file.` },
+        { error: `Invalid file size. Max ${DRIVE_UPLOAD_LIMIT_BYTES / 1024 ** 3} GB per file.` },
         { status: 413, headers: responseHeaders }
       );
     }

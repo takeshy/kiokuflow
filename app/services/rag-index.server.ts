@@ -15,13 +15,13 @@ import { assertRagAccess } from "./rag-access.server";
 import { embeddingConfig, RAG_EMBEDDING_MODEL, type EmbeddingProvider } from "./rag-config";
 import { embedRagInputs, VECTOR_DIMENSIONS } from "./rag-provider-embeddings.server";
 import { getFileListFromMeta } from "./sync-meta.server";
-import { readFileBytes } from "./google-drive.server";
+import { getFileMetadata, readFileBytes } from "./google-drive.server";
 import { getSettings } from "./user-settings.server";
 import { extractPdfTextOnServer, withPdfPagesOnServer } from "./pdf-text.server";
 import { deleteChunksByDocPath, deleteChunksBySetting, markRagIndexChanged } from "./rag-store.server";
 import type { RagEmbeddingInput } from "./rag-embeddings.server";
 import type { RagSetting, RagFileInfo } from "~/types/settings";
-import { isRagEligible } from "~/constants/rag";
+import { isRagEligible, RAG_FILE_LIMIT_BYTES } from "~/constants/rag";
 
 export { RAG_EMBEDDING_MODEL };
 export { isRagEligible } from "~/constants/rag";
@@ -135,7 +135,7 @@ export async function registerSingleFile(apiKey: string, storeName: string, file
   await ops.assertRagAccess(options.rootFolderId!);
   if (isPrivateRagPath(fileName, options.secretManagerFolder) || !isRagEligible(fileName)) throw new Error("File is not eligible for RAG");
   const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content instanceof Uint8Array ? content : new Uint8Array(content);
-  if (bytes.byteLength > 20 * 1024 * 1024) throw new Error("RAG file exceeds 20 MB");
+  if (bytes.byteLength > RAG_FILE_LIMIT_BYTES) throw new Error("RAG file exceeds 20 MB");
   const checksum = await calculateChecksum(bytes, fileName);
   const chunks = await prepare(fileName, bytes, handle);
   checkChunkLimit(chunks.length);
@@ -201,8 +201,16 @@ export async function deleteStore(storeName: string, rootFolderId: string): Prom
   if ((handle.backend === "local") !== isLocalRuntime()) return;
   await deleteChunksBySetting(ORG_ID, handle.owner, handle.index);
 }
+/** Older sync indexes may omit size. Resolve it before requesting any media. */
+export async function exceedsDriveRagLimit(accessToken: string, fileId: string, size?: string, signal?: AbortSignal): Promise<boolean> {
+  const bytes = Number(size || (await getFileMetadata(accessToken, fileId, { signal })).size);
+  if (!Number.isSafeInteger(bytes) || bytes < 0) throw new Error("Drive file size unavailable");
+  return bytes > RAG_FILE_LIMIT_BYTES;
+}
+
 export async function uploadDriveFile(apiKey: string, accessToken: string, fileId: string, fileName: string, storeName: string, options: Options = {}): Promise<string> {
-  return (await registerSingleFile(apiKey, storeName, fileName, await readFileBytes(accessToken, fileId), null, options)).fileId;
+  if (await exceedsDriveRagLimit(accessToken, fileId, undefined, options.signal)) throw new Error("RAG file exceeds 20 MB");
+  return (await registerSingleFile(apiKey, storeName, fileName, await readFileBytes(accessToken, fileId, { signal: options.signal }), null, options)).fileId;
 }
 export async function smartSync(apiKey: string, accessToken: string, setting: RagSetting, rootFolderId: string, onProgress?: (current: number, total: number, fileName: string, action: "upload" | "skip" | "delete") => void, options: Options = {}): Promise<SyncResult> {
   const handle = parse(setting.storeName || "", rootFolderId);
@@ -214,11 +222,18 @@ export async function smartSync(apiKey: string, accessToken: string, setting: Ra
     && !(setting.excludePatterns || []).some((pattern) => new RegExp(pattern).test(file.name)));
   const result: SyncResult = { uploaded: [], skipped: [], deleted: [], errors: [], newFiles: { ...setting.files }, lastFullSync: Date.now() };
   const localFiles = isLocalRuntime() ? new Map((await listLocalRagFiles({ orgId: ORG_ID, projectId: handle.owner, settingName: handle.index })).map(file => [file.docPath, file.checksum])) : undefined;
+  const oversized = new Set<string>();
   let count = 0;
   for (const file of current) {
     options.signal?.throwIfAborted();
     try {
-      const bytes = await readFileBytes(accessToken, file.id);
+      if (await exceedsDriveRagLimit(accessToken, file.id, file.size, options.signal)) {
+        oversized.add(file.name);
+        result.skipped.push(file.name);
+        onProgress?.(++count, current.length, file.name, "skip");
+        continue;
+      }
+      const bytes = await readFileBytes(accessToken, file.id, { signal: options.signal });
       const checksum = await calculateChecksum(bytes, file.name);
       if (setting.files[file.name]?.checksum === checksum && setting.files[file.name]?.status === "registered" && (!localFiles || localFiles.get(file.name) === checksum || (setting.files[file.name]?.empty && !localFiles.has(file.name)))) { result.skipped.push(file.name); onProgress?.(++count, current.length, file.name, "skip"); continue; }
       const registered = await registerSingleFile(apiKey, setting.storeName!, file.name, bytes, null, { ...options, rootFolderId, secretManagerFolder: settings.secretManagerFolder });
@@ -233,7 +248,7 @@ export async function smartSync(apiKey: string, accessToken: string, setting: Ra
   const { listSyncedDocPaths } = await import("./rag-store.server");
   const indexedPaths = await listSyncedDocPaths(ORG_ID, handle.owner, handle.index);
   for (const path of new Set([...Object.keys(setting.files), ...indexedPaths])) {
-    if (current.some((file) => file.name === path)) continue;
+    if (!oversized.has(path) && current.some((file) => file.name === path)) continue;
     await deleteChunksByDocPath(ORG_ID, handle.owner, handle.index, path);
     delete result.newFiles[path]; result.deleted.push(path); onProgress?.(count, current.length, path, "delete");
   }
@@ -286,7 +301,8 @@ export async function retrievePersonalRag(tokens: Pick<SessionTokens, "rootFolde
         files ??= getFileListFromMeta(tokens.accessToken, tokens.rootFolderId);
         const file = (await files).files.find(file => file.name === candidate.docPath);
         if (!file) throw new Error("Indexed media is no longer in this workspace.");
-        return readFileBytes(tokens.accessToken, file.id);
+        if (await exceedsDriveRagLimit(tokens.accessToken, file.id, file.size, signal)) throw new Error("RAG file exceeds 20 MB");
+        return readFileBytes(tokens.accessToken, file.id, { signal });
       }, signal),
     });
     candidateLimitReached ||= result.candidateLimitReached;

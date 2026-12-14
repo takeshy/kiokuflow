@@ -10,15 +10,10 @@
 import {
   getPendingNewFiles,
   getCachedFile,
-  deleteCachedFile,
-  setCachedFile,
-  getEditHistoryForFile,
-  deleteEditHistoryEntry,
-  getCachedRemoteMeta,
-  setCachedRemoteMeta,
-  getLocalSyncMeta,
-  setLocalSyncMeta,
+  reserveDraftId,
+  finishDriveDraft,
 } from "./indexeddb-cache-drive";
+import { queueCacheSave } from "./cache-save-queue";
 import { mimeTypeFromFileName } from "./drive-local";
 import { migratePendingTimeline } from "./pending-timeline-migration";
 
@@ -27,6 +22,16 @@ let pendingRetrigger = false;
 
 export function pendingFileTargetName(file: { fileId: string; fileName?: string }): string {
   return file.fileName?.trim() || file.fileId.slice("new:".length);
+}
+
+async function postDrive(body: Record<string, unknown>) {
+  const response = await fetch("/api/drive/files?mount=drive", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!response.ok) throw new Error(`Drive ${body.action} failed (${response.status})`);
+  return response.json();
 }
 
 async function runOnce(): Promise<void> {
@@ -43,196 +48,68 @@ async function runOnce(): Promise<void> {
     try {
       let latest = await getCachedFile(pf.fileId);
       if (!latest) continue;
-      // The cache filename may have changed after creation. The new: id is an
-      // identity token, not the authoritative destination path.
-      let fullName = pendingFileTargetName(latest);
-      let mimeType = mimeTypeFromFileName(fullName);
-      if (await migratePendingTimeline(latest, fullName)) { migratedCount++; continue; }
-      let file: {
-        id: string;
-        name: string;
-        mimeType: string;
-        md5Checksum?: string;
-        modifiedTime?: string;
-        createdTime?: string;
-      };
+      if (await migratePendingTimeline(latest, pendingFileTargetName(latest))) { migratedCount++; continue; }
+      // Persist the identity *before* sending the create. A dropped response
+      // (including a failure writing sync meta) can then be retried safely.
+      if (!latest.pendingRemoteFileId) {
+        const { id } = await postDrive({ action: "reserveFileId" });
+        if (!id) continue;
+        latest = await reserveDraftId(pf.fileId, id);
+        if (!latest?.pendingRemoteFileId) continue;
+      }
+      const id = latest.pendingRemoteFileId;
+      const name = pendingFileTargetName(latest);
+      const mimeType = mimeTypeFromFileName(name);
+      const content = latest.encoding ? "" : latest.content;
+      const created = await postDrive({ action: "createPending", fileId: id, name, mimeType, content });
+      let file = created.file;
+      if (file?.id !== id) continue;
 
-      if (latest.pendingRemoteFileId) {
-        const metaRes = await fetch(
-          `/api/drive/files?action=metadata&fileId=${encodeURIComponent(latest.pendingRemoteFileId)}`,
-        );
-        if (!metaRes.ok) {
-          const { pendingRemoteFileId: _pending, ...withoutPending } = latest;
-          await setCachedFile(withoutPending);
+      // Edits during the upload must follow this same ID, even when the user
+      // cleared the text or renamed the draft.
+      const current = await getCachedFile(pf.fileId);
+      if (current?.pendingRemoteFileId === id) {
+        latest = current;
+        const currentName = pendingFileTargetName(current);
+        if (file.name !== currentName) {
+          file = (await postDrive({ action: "rename", fileId: id, name: currentName })).file;
+        }
+        if (current.encoding === "base64") {
+          file = (await postDrive({ action: "updateBinary", fileId: id, content: current.content })).file;
+        } else if (created.needsUpdate || content !== current.content) {
+          file = (await postDrive({
+            action: "update", fileId: id, content: current.content, mimeType: mimeTypeFromFileName(currentName),
+          })).file;
+        }
+      }
+      if (file?.id !== id) continue;
+      const snapshot = latest;
+      await queueCacheSave(pf.fileId, async () => {
+        const status = await finishDriveDraft(snapshot, {
+          id, name: file.name, mimeType: file.mimeType ?? mimeType,
+          md5Checksum: file.md5Checksum ?? "", modifiedTime: file.modifiedTime ?? "",
+          createdTime: file.createdTime ?? file.modifiedTime, size: file.size,
+        });
+        if (status === "changed") {
           pendingRetrigger = true;
-          continue;
+          return;
         }
-        const remoteMeta = await metaRes.json();
-        file = { id: latest.pendingRemoteFileId, ...remoteMeta };
-      } else {
-        // Persist the exact placeholder id before uploading content. This is
-        // the idempotency marker for reloads and avoids name-based dedup from
-        // overwriting an unrelated remote file.
-        const createRes = await fetch("/api/drive/files", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            action: "create",
-            name: fullName,
-            content: "",
-            mimeType,
-          }),
-        });
-        if (!createRes.ok) continue;
-        const createData = await createRes.json();
-        file = createData.file;
-        latest = await getCachedFile(pf.fileId);
-        if (latest) {
-          // A rename can complete while the placeholder request is in flight.
-          fullName = pendingFileTargetName(latest);
-          mimeType = mimeTypeFromFileName(fullName);
-          latest = { ...latest, pendingRemoteFileId: file.id };
-          await setCachedFile(latest);
+        if (status === "removed") {
+          // A move can also change the temporary key while keeping the ID.
+          if ((await getPendingNewFiles()).some(draft => draft.pendingRemoteFileId === id)) {
+            pendingRetrigger = true;
+          } else {
+            await postDrive({ action: "delete", fileId: id, permanent: true });
+          }
+          return;
         }
-      }
-
-      if (!latest) {
-        // The local draft was deleted while the Drive create request was in flight.
-        // Remove the just-created remote placeholder so a deleted local PNG/binary
-        // file does not reappear from remote metadata on the next tree refresh.
-        await fetch("/api/drive/files", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "delete", fileId: file.id, permanent: true }),
-        }).catch(() => {});
-        continue;
-      }
-
-      if (file.name !== fullName) {
-        const renameRes = await fetch("/api/drive/files", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "rename", fileId: file.id, name: fullName }),
-        });
-        if (!renameRes.ok) continue;
-        const renameData = await renameRes.json();
-        file = renameData.file ?? file;
-      }
-
-      const currentContent = latest.content;
-
-      const updateRes = latest.encoding === "base64"
-        ? await fetch("/api/drive/files", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "updateBinary",
-              fileId: file.id,
-              content: currentContent,
-            }),
-          })
-        : currentContent
-          ? await fetch("/api/drive/files", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                action: "update",
-                fileId: file.id,
-                content: currentContent,
-                mimeType,
-              }),
-            })
-          : null;
-
-      if (updateRes && !updateRes.ok) {
-        await fetch("/api/drive/files", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "delete", fileId: file.id, permanent: true }),
-        }).catch(() => {});
-        continue;
-      }
-      if (updateRes) {
-        const updateData = await updateRes.json();
-        file = updateData.file ?? file;
-      }
-
-      // A delete or another edit may have happened while Drive was updating.
-      // Never resurrect a deleted draft or mark a newer edit as synchronized.
-      const afterUpdate = await getCachedFile(pf.fileId);
-      if (!afterUpdate) {
-        await fetch("/api/drive/files", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ action: "delete", fileId: file.id, permanent: true }),
-        }).catch(() => {});
-        continue;
-      }
-      if (
-        afterUpdate.content !== currentContent
-        || afterUpdate.fileName !== latest.fileName
-        || afterUpdate.encoding !== latest.encoding
-      ) {
-        pendingRetrigger = true;
-        continue;
-      }
-
-      const currentMd5 = file.md5Checksum ?? "";
-      const currentModifiedTime = file.modifiedTime ?? "";
-
-      const editHistory = await getEditHistoryForFile(pf.fileId);
-      if (editHistory) {
-        await deleteEditHistoryEntry(pf.fileId);
-      }
-
-      await deleteCachedFile(pf.fileId);
-      await setCachedFile({
-        fileId: file.id,
-        content: currentContent,
-        md5Checksum: currentMd5,
-        modifiedTime: currentModifiedTime,
-        cachedAt: Date.now(),
-        fileName: file.name,
-        ...(latest.encoding ? { encoding: latest.encoding } : {}),
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("file-id-migrated", {
+            detail: { oldId: pf.fileId, newId: id, fileName: file.name, mimeType: file.mimeType },
+          }));
+        }
+        migratedCount++;
       });
-
-      const meta = await getCachedRemoteMeta();
-      if (meta) {
-        delete meta.files[pf.fileId];
-        meta.files[file.id] = {
-          name: file.name,
-          mimeType: file.mimeType,
-          md5Checksum: currentMd5,
-          modifiedTime: currentModifiedTime,
-          createdTime: file.createdTime ?? currentModifiedTime,
-        };
-        await setCachedRemoteMeta(meta);
-      }
-
-      const localMeta = await getLocalSyncMeta();
-      if (localMeta) {
-        delete localMeta.files[pf.fileId];
-        localMeta.files[file.id] = {
-          md5Checksum: currentMd5,
-          modifiedTime: currentModifiedTime,
-        };
-        await setLocalSyncMeta(localMeta);
-      }
-
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(
-          new CustomEvent("file-id-migrated", {
-            detail: {
-              oldId: pf.fileId,
-              newId: file.id,
-              fileName: file.name,
-              mimeType: file.mimeType,
-            },
-          })
-        );
-      }
-
-      migratedCount++;
     } catch {
       // Individual file failure — retries on next trigger
     }

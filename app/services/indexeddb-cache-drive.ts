@@ -23,7 +23,7 @@ export interface CachedFile {
   cachedAt: number;
   fileName?: string;
   encoding?: "base64"; // present for binary files stored as base64
-  /** Remote placeholder created while a new: file migration is in progress. */
+  /** Drive ID reserved before the first upload. Reuse for every attempt. */
   pendingRemoteFileId?: string;
   frontmatter?: Record<string, unknown>; // parsed frontmatter for .md files
   fmParsedMtime?: number; // epoch ms of the modifiedTime when frontmatter was parsed
@@ -294,7 +294,110 @@ export async function setCachedFile(file: CachedFile): Promise<void> {
   if (typeof indexedDB === "undefined") return;
 
   const db = await getDB();
-  await txPut(db, "files", withFrontmatter(file));
+  if (!file.fileId.startsWith("new:")) return txPut(db, "files", withFrontmatter(file));
+  // Editors save new snapshots while an upload is pending. Preserve the ID
+  // even when a save began before the reservation transaction committed.
+  const tx = db.transaction("files", "readwrite");
+  const files = tx.objectStore("files");
+  const request = files.get(file.fileId);
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => {
+      const reserved = (request.result as CachedFile | undefined)?.pendingRemoteFileId;
+      files.put(withFrontmatter(reserved ? { ...file, pendingRemoteFileId: reserved } : file));
+    };
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Draft save aborted"));
+  });
+}
+
+/** A tree refresh or another tab may have created this path since the dialog opened. */
+export async function addDriveDraft(file: CachedFile & { fileName: string }, rootFolderId: string, mimeType: string): Promise<boolean> {
+  const db = await getDB();
+  const tx = db.transaction(["files", "remoteMeta"], "readwrite");
+  const files = tx.objectStore("files");
+  const remote = tx.objectStore("remoteMeta");
+  const existing = files.getKey(file.fileId);
+  const request = remote.get("current");
+  return new Promise((resolve, reject) => {
+    let added = false;
+    request.onsuccess = () => {
+      const now = new Date().toISOString();
+      const meta: CachedRemoteMeta = request.result ?? { id: "current", rootFolderId, files: {}, lastUpdatedAt: now, cachedAt: Date.now() };
+      if (meta.rootFolderId && meta.rootFolderId !== rootFolderId) return;
+      if (existing.result || Object.values(meta.files).some(entry => entry.name === file.fileName)) return;
+      files.add(withFrontmatter(file));
+      meta.files[file.fileId] = { name: file.fileName, mimeType, md5Checksum: "", createdTime: now, modifiedTime: now };
+      remote.put(meta);
+      added = true;
+    };
+    tx.oncomplete = () => resolve(added);
+    tx.onabort = () => reject(tx.error ?? new Error("Draft creation aborted"));
+  });
+}
+
+/** Pick one reserved ID across tabs without replacing edits made during the request. */
+export async function reserveDraftId(fileId: string, proposedId: string): Promise<CachedFile | undefined> {
+  const db = await getDB();
+  const tx = db.transaction("files", "readwrite");
+  const files = tx.objectStore("files");
+  const request = files.get(fileId);
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => {
+      const draft: CachedFile | undefined = request.result;
+      if (draft && !draft.pendingRemoteFileId) {
+        draft.pendingRemoteFileId = proposedId;
+        files.put(draft);
+      }
+    };
+    tx.oncomplete = () => resolve(request.result);
+    tx.onabort = () => reject(tx.error ?? new Error("Draft reservation aborted"));
+  });
+}
+
+/** Do not remove the placeholder until its content and both indexes can be swapped together. */
+export async function finishDriveDraft(draft: CachedFile, file: FileSyncMeta & { id: string }): Promise<"saved" | "changed" | "removed" | "migrated"> {
+  const db = await getDB();
+  const tx = db.transaction(["files", "editHistory", "remoteMeta", "syncMeta"], "readwrite");
+  const files = tx.objectStore("files");
+  const remote = tx.objectStore("remoteMeta");
+  const local = tx.objectStore("syncMeta");
+  const source = files.get(draft.fileId);
+  const target = files.getKey(file.id);
+  const remoteRequest = remote.get("current");
+  const localRequest = local.get("current");
+  return new Promise((resolve, reject) => {
+    let result: "saved" | "changed" | "removed" | "migrated" = "changed";
+    localRequest.onsuccess = () => {
+      const current: CachedFile | undefined = source.result;
+      if (!current || current.pendingRemoteFileId !== file.id) {
+        result = target.result ? "migrated" : "removed";
+        return;
+      }
+      if (current.content !== draft.content || current.fileName !== draft.fileName || current.encoding !== draft.encoding) return;
+      const { id, ...entry } = file;
+      files.put(withFrontmatter({
+        fileId: id, fileName: entry.name, content: current.content, encoding: current.encoding,
+        md5Checksum: entry.md5Checksum, modifiedTime: entry.modifiedTime, cachedAt: Date.now(),
+      }));
+      files.delete(draft.fileId);
+      tx.objectStore("editHistory").delete(draft.fileId);
+      const meta: CachedRemoteMeta | undefined = remoteRequest.result;
+      if (meta) {
+        delete meta.files[draft.fileId];
+        meta.files[id] = entry;
+        remote.put(meta);
+      }
+      const sync: LocalSyncMeta | undefined = localRequest.result;
+      if (sync) {
+        delete sync.files[draft.fileId];
+        sync.files[id] = { name: entry.name, md5Checksum: entry.md5Checksum, modifiedTime: entry.modifiedTime, size: entry.size };
+        local.put(sync);
+      }
+      result = "saved";
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(tx.error ?? new Error("Draft migration aborted"));
+  });
 }
 
 function withFrontmatter(file: CachedFile): CachedFile {

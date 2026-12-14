@@ -1,5 +1,7 @@
+import { createHash } from "node:crypto";
 import { isLocalRuntime } from "~/services/app-runtime.server";
 import type { Route } from "./+types/api.drive.files";
+import { createReservedDriveFile, generateDriveFileId } from "~/services/reserved-drive-file.server";
 import { isTimelineDayPath } from "~/services/timeline-path";
 import { saveNewTimelineFile, TimelineFileConflictError } from "~/services/timeline-file.server";
 import { readTimelineDriveSnapshot, writeTimelineDriveSnapshot } from "~/services/timeline-drive-snapshot.server";
@@ -363,6 +365,24 @@ export async function action({ request }: Route.ActionArgs) {
         validTokens.rootFolderId,
       );
       return logAndReturn({ file });
+    }
+    case "reserveFileId": {
+      const id = await generateDriveFileId(validTokens.accessToken, request.signal);
+      return logAndReturn({ id });
+    }
+    case "createPending": {
+      if (typeof fileId !== "string" || !/^[A-Za-z0-9_-]+$/.test(fileId)
+        || typeof name !== "string" || !name || isTimelineDayPath(name)
+        || typeof content !== "string" || typeof mimeType !== "string" || !/^[\w.+-]+\/[\w.+-]+$/.test(mimeType)) {
+        return logAndReturn({ error: "Invalid pending file" }, { status: 400 });
+      }
+      const { file, reused } = await createReservedDriveFile(
+        validTokens.accessToken, validTokens.rootFolderId, name, fileId, request.signal, { content, mimeType },
+      );
+      await upsertFileInMeta(validTokens.accessToken, validTokens.rootFolderId, file);
+      if (!reused) triggerRagRegister(file.id, file.name, content);
+      const needsUpdate = reused && file.md5Checksum !== createHash("md5").update(content).digest("hex");
+      return logAndReturn({ file, needsUpdate });
     }
     case "create": {
       // Daily Timeline files always use canonical creation with a conditional

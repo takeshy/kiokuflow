@@ -32,8 +32,8 @@ export function useFileWithCache(
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const currentFileId = useRef(fileId);
-  // Guard to prevent concurrent new: → Drive migration
-  const migratingRef = useRef(false);
+  // Keep the mapping for editor cleanup callbacks that still hold the old ID.
+  const migration = useRef<{ oldId: string; newId: string } | null>(null);
   // Track fileId changes — reset saved, but keep content (avoid null flash)
   const [prevFileId, setPrevFileId] = useState(fileId);
   const [prevRefreshKey, setPrevRefreshKey] = useState(refreshKey);
@@ -45,7 +45,7 @@ export function useFileWithCache(
     // Previously this was inferred from the ID pattern, which also matched
     // navigating from a new: file to a *different* existing file — causing
     // content not to be cleared and the wrong file's content to be displayed.
-    const wasMigration = migratingRef.current;
+    const wasMigration = migration.current?.oldId === prevFileId && migration.current.newId === fileId;
     setPrevFileId(fileId);
     currentFileId.current = fileId;
     if (wasMigration) {
@@ -57,8 +57,8 @@ export function useFileWithCache(
       // suppressing the effect, otherwise the viewer can remain loading
       // forever.
       skipFetchRef.current = content !== null;
-      migratingRef.current = false;
     } else {
+      migration.current = null;
       skipFetchRef.current = false;
       setContent(null);
       // new: files load from cache instantly — clear stale loading to avoid flash spinner
@@ -230,16 +230,12 @@ export function useFileWithCache(
 
   const saveToCache = useCallback(
     async (newContent: string) => {
-      // After migration, the closure still has the old new: fileId until React re-renders.
-      // Use the migrated real ID from currentFileId.current instead.
-      const effectiveFileId = (fileId?.startsWith("new:") && migratingRef.current)
-        ? currentFileId.current
-        : fileId;
-      if (!effectiveFileId) return;
-      // Immediately reflect in React state so the UI never lags behind the cache
+      if (!fileId) return;
       setContent(newContent);
-
-      return queueCacheSave(effectiveFileId, async () => {
+      // Migration may complete between scheduling a save and running it.
+      const saveId = () => migration.current?.oldId === fileId ? migration.current.newId : fileId;
+      return queueCacheSave(saveId(), async () => {
+        const effectiveFileId = saveId();
         // Pending Drive files also participate in the per-file save queue.
         if (effectiveFileId.startsWith("new:")) {
           const cached = await getCachedFile(effectiveFileId);
@@ -323,7 +319,7 @@ export function useFileWithCache(
       const { oldId, newId } = (e as CustomEvent).detail;
       if (oldId === fileId) {
         currentFileId.current = newId;
-        migratingRef.current = true;
+        migration.current = { oldId, newId };
       }
     };
     window.addEventListener("file-id-migrated", handler);

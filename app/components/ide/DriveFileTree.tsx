@@ -54,10 +54,11 @@ import {
 import { isEncryptedFile } from "~/services/crypto-core";
 import { cryptoCache } from "~/services/crypto-cache";
 import { canDownloadCachedFile } from "~/services/file-download-cache";
+import { downloadFolderZip } from "~/services/folder-download";
 import { downloadDriveFileDirect } from "~/services/drive-download";
 import { collectPushCandidates } from "~/hooks/sync-utils";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
-import { FREE_UPLOAD_SIZE_LIMIT_BYTES, useFileUpload } from "~/hooks/useFileUpload";
+import { useFileUpload } from "~/hooks/useFileUpload";
 import { EditHistoryModal } from "./EditHistoryModal";
 import { TempDiffModal } from "./TempDiffModal";
 import { useI18n } from "~/i18n/context";
@@ -70,7 +71,7 @@ import {
   collectModifiedFolderIds,
   findAncestorFolderIds,
 } from "~/utils/file-tree-operations";
-import { findFullFileName, collectFileIds, collectFilesWithPaths } from "~/utils/tree-helpers";
+import { findFullFileName, collectFileIds } from "~/utils/tree-helpers";
 import { useTreeFileOperations } from "~/hooks/useTreeFileOperations";
 import { DeleteConfirmDialog } from "./DeleteConfirmDialog";
 import { MoveToFolderDialog } from "./MoveToFolderDialog";
@@ -196,7 +197,7 @@ export function DriveFileTree({
   const isMobile = useIsMobile();
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const { progress, upload, clearProgress } = useFileUpload(
-    hasPremiumUpload ? null : FREE_UPLOAD_SIZE_LIMIT_BYTES
+    hasPremiumUpload ? null : undefined // Only project uploads pass through the server.
   );
 
   const filteredTreeItems = useMemo(
@@ -587,6 +588,9 @@ export function DriveFileTree({
   // --- File creation hook ---
   const {
     createFileDialog,
+    openingFileDialog,
+    createStage,
+    skipLocation,
     setCreateFileDialog,
     folderDialog,
     setFolderDialog,
@@ -594,6 +598,7 @@ export function DriveFileTree({
     handleCreateFolderSubmit,
     handleCreateFile,
     handleImportClick,
+    importFilesToFolder,
     handleImportGoogleWorkspaceClick,
     handleImportGoogleWorkspacePickerClick,
     handleCreateFileSubmit,
@@ -670,7 +675,7 @@ export function DriveFileTree({
     clearBusy,
     fetchAndCacheTree,
     updateTreeFromMeta,
-    upload,
+    importFilesToFolder,
     setExpandedFolders,
     t,
     scrollContainerRef,
@@ -880,55 +885,9 @@ export function DriveFileTree({
           icon: <Download size={ICON.MD} />,
           onClick: async () => {
             try {
-              const JSZip = (await import("jszip")).default;
-              const zip = new JSZip();
-              const files = collectFilesWithPaths(item, "");
-              const folderName = item.name;
-
-              // Fetch files with concurrency limit to avoid overwhelming the browser
-              const CONCURRENCY = 5;
-              let addedCount = 0;
-              for (let i = 0; i < files.length; i += CONCURRENCY) {
-                const batch = files.slice(i, i + CONCURRENCY);
-                await Promise.all(
-                  batch.map(async ({ id, fullPath, mimeType }) => {
-                    const relativePath = fullPath.startsWith(folderName + "/")
-                      ? fullPath.slice(folderName.length + 1)
-                      : fullPath;
-                    const cached = await getCachedFile(id);
-                    if (cached && canDownloadCachedFile(cached, fullPath, mimeType)) {
-                      if (cached.rawContentBase64) {
-                        zip.file(relativePath, cached.rawContentBase64, { base64: true });
-                      } else if (cached.encoding === "base64") {
-                        zip.file(relativePath, cached.content, { base64: true });
-                      } else {
-                        zip.file(relativePath, cached.content);
-                      }
-                      addedCount++;
-                    } else if (!id.startsWith("new:")) {
-                      const res = await fetch(`/api/drive/files?action=raw&fileId=${id}`);
-                      if (res.ok) {
-                        const blob = await res.blob();
-                        zip.file(relativePath, blob);
-                        addedCount++;
-                      }
-                    }
-                  }),
-                );
-              }
-
-              if (addedCount === 0) return;
-
-              const blob = await zip.generateAsync({ type: "blob" });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement("a");
-              a.href = url;
-              a.download = `${folderName}.zip`;
-              document.body.appendChild(a);
-              a.click();
-              document.body.removeChild(a);
-              URL.revokeObjectURL(url);
-            } catch {
+              await downloadFolderZip(item);
+            } catch (error) {
+              if (error instanceof DOMException && error.name === "AbortError") return;
               alert(t("contextMenu.downloadZipFailed"));
             }
           },
@@ -1239,10 +1198,11 @@ export function DriveFileTree({
           )}
           <button
             onClick={handleCreateFile}
+            disabled={openingFileDialog || !!createStage}
             className={toolbarButtonClass}
             title="New File"
           >
-            <FilePlus size={toolbarIconSize} />
+            {openingFileDialog ? <Loader2 size={toolbarIconSize} className="animate-spin" /> : <FilePlus size={toolbarIconSize} />}
           </button>
           <button
             onClick={handleCreateFolder}
@@ -1575,108 +1535,119 @@ export function DriveFileTree({
       )}
 
       {createFileDialog.open && createPortal(
-        <div className="fixed inset-0 z-50 flex items-start pt-4 md:items-center md:pt-0 justify-center bg-black/50" onClick={() => setCreateFileDialog((prev) => ({ ...prev, open: false }))}>
+        <div className="fixed inset-0 z-50 flex items-start pt-4 md:items-center md:pt-0 justify-center bg-black/50" onClick={() => !createStage && setCreateFileDialog((prev) => ({ ...prev, open: false }))}>
           <div className="w-full max-w-sm mx-4 bg-white dark:bg-gray-900 rounded-lg shadow-xl p-6" onClick={(e) => e.stopPropagation()}>
             <h3 className="text-sm font-semibold text-gray-700 dark:text-gray-300 mb-3">
               {t("fileTree.newFile")}
             </h3>
-            <label className="mb-4 block text-xs text-gray-500 dark:text-gray-400">
-              {t("fileTree.directory")}
-              <input
-                type="text"
-                value={createFileDialog.directory}
-                onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, directory: e.target.value }))}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") handleCreateFileSubmit();
-                  if (e.key === "Escape") setCreateFileDialog((prev) => ({ ...prev, open: false }));
-                }}
-                placeholder="/"
-                className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 focus:border-transparent focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
-              />
-            </label>
-            <div className="flex gap-2 mb-4">
-              <div className="flex-1">
-                <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{t("fileTree.fileName")}</label>
+            <fieldset
+              className="min-w-0"
+              disabled={!!createStage}
+              onKeyDown={e => {
+                if (createStage || e.nativeEvent.isComposing || e.keyCode === 229) return;
+                if (e.key === "Escape") setCreateFileDialog(prev => ({ ...prev, open: false }));
+                if (e.key === "Enter" && !e.repeat && e.target instanceof HTMLInputElement && e.target.type === "text") {
+                  e.preventDefault();
+                  void handleCreateFileSubmit();
+                }
+              }}
+            >
+              <label className="mb-4 block text-xs text-gray-500 dark:text-gray-400">
+                {t("fileTree.directory")}
                 <input
                   type="text"
-                  value={createFileDialog.name}
-                  onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, name: e.target.value }))}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleCreateFileSubmit();
-                    if (e.key === "Escape") setCreateFileDialog((prev) => ({ ...prev, open: false }));
-                  }}
-                  className="w-full px-3 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  autoFocus
+                  value={createFileDialog.directory}
+                  onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, directory: e.target.value }))}
+                  placeholder="/"
+                  className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base text-gray-900 focus:border-transparent focus:ring-2 focus:ring-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100"
                 />
-                {!createFileDialog.name.trim() && (
-                  <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
-                    {t("fileTree.fileNameDefault").replace("{name}", [createFileDialog.directory.trim().replace(/^\/+|\/+$/g, ""), buildDefaultName()].filter(Boolean).join("/"))}
-                  </p>
-                )}
-              </div>
-              <div className="w-24">
-                <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{t("fileTree.extension")}</label>
-                <select
-                  value={createFileDialog.ext}
-                  onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, ext: e.target.value }))}
-                  className="w-full px-2 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  <option value=".md">.md</option>
-                  <option value=".txt">.txt</option>
-                  <option value=".yaml">.yaml</option>
-                  <option value=".json">.json</option>
-                  <option value=".html">.html</option>
-                  <option value="custom">{t("fileTree.customExt")}</option>
-                </select>
-              </div>
-              {createFileDialog.ext === "custom" && (
-                <div className="w-24">
-                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">&nbsp;</label>
+              </label>
+              <div className="flex gap-2 mb-4">
+                <div className="flex-1">
+                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{t("fileTree.fileName")}</label>
                   <input
                     type="text"
-                    value={createFileDialog.customExt}
-                    onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, customExt: e.target.value }))}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") handleCreateFileSubmit();
-                      if (e.key === "Escape") setCreateFileDialog((prev) => ({ ...prev, open: false }));
-                    }}
-                    placeholder=".csv"
-                    className="w-full px-2 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    value={createFileDialog.name}
+                    onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, name: e.target.value }))}
+                    className="w-full px-3 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    autoFocus
                   />
+                  {!createFileDialog.name.trim() && (
+                    <p className="mt-1 text-xs text-gray-400 dark:text-gray-500">
+                      {t("fileTree.fileNameDefault").replace("{name}", [createFileDialog.directory.trim().replace(/^\/+|\/+$/g, ""), buildDefaultName()].filter(Boolean).join("/"))}
+                    </p>
+                  )}
                 </div>
+                <div className="w-24">
+                  <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">{t("fileTree.extension")}</label>
+                  <select
+                    value={createFileDialog.ext}
+                    onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, ext: e.target.value }))}
+                    className="w-full px-2 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  >
+                    <option value=".md">.md</option>
+                    <option value=".txt">.txt</option>
+                    <option value=".yaml">.yaml</option>
+                    <option value=".json">.json</option>
+                    <option value=".html">.html</option>
+                    <option value="custom">{t("fileTree.customExt")}</option>
+                  </select>
+                </div>
+                {createFileDialog.ext === "custom" && (
+                  <div className="w-24">
+                    <label className="block text-xs text-gray-500 dark:text-gray-400 mb-1">&nbsp;</label>
+                    <input
+                      type="text"
+                      value={createFileDialog.customExt}
+                      onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, customExt: e.target.value }))}
+                      placeholder=".csv"
+                      className="w-full px-2 py-2 text-base border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-col gap-1 mb-4">
+                <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createFileDialog.addDateTime}
+                    onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, addDateTime: e.target.checked }))}
+                  />
+                  {t("fileTree.addDateTime")}
+                </label>
+                <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={createFileDialog.addLocation}
+                    onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, addLocation: e.target.checked }))}
+                  />
+                  {t("fileTree.addLocation")}
+                </label>
+              </div>
+            </fieldset>
+            <div className="flex items-center justify-end gap-2">
+              {createStage === "location" ? (
+                <button onClick={skipLocation} className="px-3 py-1.5 text-xs text-blue-600 dark:text-blue-400 hover:underline">
+                  {t("fileTree.skipLocation")}
+                </button>
+              ) : (
+                <button
+                  disabled={!!createStage}
+                  onClick={() => setCreateFileDialog((prev) => ({ ...prev, open: false }))}
+                  className="px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-50"
+                >
+                  {t("fileTree.cancel")}
+                </button>
               )}
-            </div>
-            <div className="flex flex-col gap-1 mb-4">
-              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={createFileDialog.addDateTime}
-                  onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, addDateTime: e.target.checked }))}
-                />
-                {t("fileTree.addDateTime")}
-              </label>
-              <label className="flex items-center gap-2 text-xs text-gray-600 dark:text-gray-400 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={createFileDialog.addLocation}
-                  onChange={(e) => setCreateFileDialog((prev) => ({ ...prev, addLocation: e.target.checked }))}
-                />
-                {t("fileTree.addLocation")}
-              </label>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                onClick={() => setCreateFileDialog((prev) => ({ ...prev, open: false }))}
-                className="px-3 py-1.5 text-xs text-gray-600 dark:text-gray-400 border border-gray-300 dark:border-gray-600 rounded hover:bg-gray-100 dark:hover:bg-gray-800"
-              >
-                {t("fileTree.cancel")}
-              </button>
               <button
                 onClick={handleCreateFileSubmit}
-                disabled={createFileDialog.ext === "custom" && !createFileDialog.customExt.trim()}
-                className="px-3 py-1.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+                disabled={!!createStage || (createFileDialog.ext === "custom" && !createFileDialog.customExt.trim())}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60"
               >
-                {t("fileTree.create")}
+                {createStage && <Loader2 size={14} className="animate-spin" />}
+                <span aria-live="polite">
+                  {t(createStage === "location" ? "fileTree.locating" : createStage ? "fileTree.creating" : "fileTree.create")}
+                </span>
               </button>
             </div>
           </div>

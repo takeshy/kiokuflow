@@ -69,7 +69,7 @@ AI via BYO Gemini key or personal Vertex prepaid balance).
 
 | Feature | Free | Lite (¥300/$2 mo) | Pro (¥3,000/$20 mo) | Business (¥7,500/$50 mo) |
 |---------|:----:|:--------------:|:--------------:|:---------------:|
-| Upload limit | 20MB | 5GB | 5GB | 5GB |
+| Personal Drive upload limit | 5GB | 5GB | 5GB | 5GB |
 | HTTP node CORS proxy (cross-origin fetch) | 2 req/min | 60 req/min | 60 req/min | 60 req/min |
 | PDF Generation | - | Yes | Yes | Yes |
 | External Sync Token | Yes | Yes | Yes | Yes |
@@ -230,7 +230,7 @@ a service administrator must transfer ownership. See
 
 | Plan | How Created | Description | Organization |
 |------|-------------|-------------|--------------|
-| `lite` | Stripe Checkout → webhook | ¥300/$2 a month. PDF, uploads up to 5 GB per file. | **None.** Lite works entirely on the user's own Drive. |
+| `lite` | Stripe Checkout → webhook | ¥300/$2 a month. PDF generation and temporary upload URLs. | **None.** Lite works entirely on the user's own Drive. |
 | `pro` | Stripe Checkout → webhook | ¥3,000/$20 a month. All Lite features + scheduled workflows and static page hosting on the built-in subdomain, served from the user's own Drive (no CDN). AI runs on the account's own Gemini key or a personal Vertex prepaid balance — never an org budget. | **None.** Pro always stays on the user's own Drive mount. |
 | `business` | Stripe Checkout → webhook | All Lite features + Sheets nodes, web builder, subdomain, auth, scheduled workflows, org projects on GCS + Vertex AI. | Provisioned automatically (see below). |
 | `granted` | Admin panel | Free account created by admin. Has Business-level access. | Not provisioned — a service admin creates it. |

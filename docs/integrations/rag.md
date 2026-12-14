@@ -64,7 +64,7 @@ unlocked session key; no additional plaintext key is stored in Firestore.
   that accept text only return an explicit error for image-only documents.
 - System settings, sync metadata, encrypted authentication data, hidden paths,
   encrypted files and the configured Secrets folder are excluded.
-- Files are limited to 20 MB and 400 chunks. Empty or unsupported documents and
+- Files are limited to 20 MB and 400 chunks. Personal Drive indexing checks file sizes before downloading content and skips files over 20 MB. Empty or unsupported documents and
   embedding failures are reported as pending/errors, rather than marked indexed.
 - Changed documents are replaced atomically after all embeddings succeed. A
   failed embedding request leaves the previous chunks intact.

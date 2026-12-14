@@ -423,7 +423,15 @@ Chat → Server (createFile on Drive + upsertFileInMeta)
 - Diff result: `localChanged = false`, `remoteChanged = false` → **already synced**
 - No push needed
 
+### Personal Drive uploads and ZIP downloads
+
+All plans support uploads up to 5 GB per file from the file tree. The browser sends the file directly to Drive. The server creates the upload session and registers the completed file in the sync index. Files over 20 MB keep only their sync metadata in the browser after upload. A replacement also clears previously cached bytes. Small text replacements stay local until Push.
+
+Folder downloads use cached contents when available and fetch missing bytes directly from Drive. The browser builds the ZIP locally with ZIP64 support. Browsers with a save picker can stream the archive to disk. Other browsers need enough space to hold the completed archive as a Blob. Organization projects continue to use the storage API.
+
 ### New-File Migration (`new:` Placeholder IDs)
+
+The file tree saves a draft locally and opens it before contacting Drive. The tree, background sync and Push share the same upload queue. For ordinary drafts, the queue reserves a Drive ID and stores it in IndexedDB before uploading. Retries reuse the ID even if Drive accepted the previous upload but its response was lost. Daily Timeline files use their own shared reservation and merge posts across devices.
 
 Widgets/editors that create a file via `writeFileLocal(fileName, content)` with no `existingFileId` get a local-only `new:${fileName}` placeholder id immediately; `app/services/pending-file-migration.ts` uploads it to Drive in the background (on `pending-files-created`, on mount, or when coming back online) and swaps the cache/`CachedRemoteMeta`/`LocalSyncMeta` entries from the placeholder id to the real Drive id, dispatching `file-id-migrated` (`{ oldId, newId, fileName, mimeType }`) so open-file state elsewhere (`useActiveFile.ts`, `DashboardHost.tsx`) can follow the swap.
 

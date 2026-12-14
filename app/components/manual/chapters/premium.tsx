@@ -29,7 +29,7 @@ function PremiumEn() {
               </tr>
             </thead>
             <tbody>
-              <tr><td>Max File Size</td><td className="text-center">20 MB</td><td className="text-center">5 GB</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">5 GB</td><td className="text-center">5 GB</td></>}</tr>
+              <tr><td>Personal Drive upload limit per file</td><td className="text-center">5 GB</td><td className="text-center">5 GB</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">5 GB</td><td className="text-center">5 GB</td></>}</tr>
               <tr><td>Interactions API Chat</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
 
 
@@ -201,7 +201,7 @@ function PremiumJa() {
               </tr>
             </thead>
             <tbody>
-              <tr><td>1ファイル最大サイズ</td><td className="text-center">20 MB</td><td className="text-center">5 GB</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">5 GB</td><td className="text-center">5 GB</td></>}</tr>
+              <tr><td>個人Driveへのアップロード上限（1ファイル）</td><td className="text-center">5 GB</td><td className="text-center">5 GB</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">5 GB</td><td className="text-center">5 GB</td></>}</tr>
               <tr><td>Interactions API チャット</td><td className="text-center">—</td><td className="text-center">✓</td>{SHOW_ADVANCED_PLANS && <><td className="text-center">✓</td><td className="text-center">✓</td></>}</tr>
 
 

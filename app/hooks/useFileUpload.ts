@@ -2,8 +2,9 @@ import { useState, useCallback } from "react";
 import { activeProjectMountParam } from "~/services/indexeddb-cache";
 import { ragRegisterNewFile } from "~/services/rag-sync";
 import { parallelProcess } from "~/utils/parallel";
+import { DRIVE_UPLOAD_LIMIT_BYTES, isValidDriveUploadSize } from "~/constants/upload";
+import { RAG_FILE_LIMIT_BYTES } from "~/constants/rag";
 
-export const FREE_UPLOAD_SIZE_LIMIT_BYTES = 20 * 1024 * 1024; // 20MB
 const UPLOAD_CONCURRENCY = 3;
 
 export interface UploadProgress {
@@ -18,6 +19,7 @@ export interface UploadedFile {
   md5Checksum?: string;
   modifiedTime?: string;
   mimeType?: string;
+  size?: string;
 }
 
 export interface UploadReturn {
@@ -118,7 +120,7 @@ async function finalizeUploadMetadata(folderId: string, files: UploadedFile[]): 
   return failedIds;
 }
 
-export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_LIMIT_BYTES) {
+export function useFileUpload(projectSizeLimit: number | null = 20 * 1024 ** 2) {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState<UploadProgress[]>([]);
 
@@ -129,10 +131,15 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
 
       setUploading(true);
 
+      const mountParam = activeProjectMountParam();
+      const sizeLimitBytes = mountParam ? projectSizeLimit : DRIVE_UPLOAD_LIMIT_BYTES;
+      const allowed = (file: File) => mountParam
+        ? sizeLimitBytes === null || file.size <= sizeLimitBytes
+        : isValidDriveUploadSize(file.size);
       // Initialize progress with client-side size checks
       const initial: UploadProgress[] = files.map((f) => {
         const name = getUploadFileName(f);
-        if (sizeLimitBytes !== null && f.size > sizeLimitBytes) {
+        if (sizeLimitBytes !== null && !allowed(f)) {
           const limitMB = Math.round(sizeLimitBytes / 1024 / 1024);
           return {
             name,
@@ -144,21 +151,17 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
       });
       setProgress(initial);
 
-      const validFiles = sizeLimitBytes === null
-        ? files
-        : files.filter((f) => f.size <= sizeLimitBytes);
+      const validFiles = files.filter(allowed);
+      const failedNames = new Set(files.filter(file => !allowed(file)).map(getUploadFileName));
       if (validFiles.length === 0) {
         setUploading(false);
-        return fail;
+        return { ...fail, failedNames };
       }
-
-      const failedNames = new Set<string>();
       const fileMap = new Map<string, UploadedFile>();
 
       // Project mount: upload through the storage API in one batch. fileId is
       // the mount-relative path; Drive resumable sessions / sync-meta
       // registration / File Search RAG don't apply here.
-      const mountParam = activeProjectMountParam();
       if (mountParam) {
         try {
           const formData = new FormData();
@@ -166,7 +169,7 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
           for (const f of validFiles) {
             const clientName = getUploadFileName(f);
             formData.append("files", f);
-            formData.append("filePaths", namePrefix ? `${namePrefix}${clientName}` : clientName);
+            formData.append("filePaths", namePrefix ? `${namePrefix}/${clientName}` : clientName);
           }
           const res = await fetch("/api/storage/upload", { method: "POST", body: formData });
           const dataJson = (await res.json().catch(() => ({}))) as {
@@ -202,7 +205,6 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
               mimeType: result.object.contentType,
             };
             fileMap.set(clientName, uploaded);
-            fileMap.set(f.name, uploaded);
             setProgress((prev) => prev.map((p) => (p.name === clientName ? { ...p, status: "done" } : p)));
           }
           setUploading(false);
@@ -222,7 +224,7 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
       const results = await parallelProcess(validFiles, async (f) => {
         const clientName = getUploadFileName(f);
         try {
-          const replaceFileId = replaceMap?.[clientName] || replaceMap?.[f.name];
+          const replaceFileId = replaceMap && Object.hasOwn(replaceMap, clientName) ? replaceMap[clientName] : undefined;
           const completed = await uploadFileDirectToDrive(f, {
             folderId,
             clientName,
@@ -259,9 +261,11 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
           continue;
         }
 
-        ragRegisterNewFile(completed.id, completed.name);
+        // Replacements still need a metadata check to retire stale RAG entries.
+        if (file.size <= RAG_FILE_LIMIT_BYTES || (replaceMap && Object.hasOwn(replaceMap, clientName))) {
+          ragRegisterNewFile(completed.id, completed.name);
+        }
         fileMap.set(clientName, completed);
-        fileMap.set(file.name, completed);
         setProgress((prev) =>
           prev.map((p) => (p.name === clientName ? { ...p, status: "done" } : p))
         );
@@ -270,7 +274,7 @@ export function useFileUpload(sizeLimitBytes: number | null = FREE_UPLOAD_SIZE_L
       setUploading(false);
       return { ok: true, failedNames, fileMap };
     },
-    [sizeLimitBytes]
+    [projectSizeLimit]
   );
 
   const clearProgress = useCallback(() => {

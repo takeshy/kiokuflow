@@ -1,6 +1,6 @@
 import { assertRagAccess } from "./rag-access.server";
 import { embeddingConfig } from "./rag-config";
-import { isCurrentRagIndex } from "./rag-index.server";
+import { exceedsDriveRagLimit, isCurrentRagIndex } from "./rag-index.server";
 import { getFileListFromMeta } from "./sync-meta.server";
 import { getSettings, saveSettings } from "~/services/user-settings.server";
 import { readFileBytes } from "~/services/google-drive.server";
@@ -22,7 +22,7 @@ type RagActionContext = {
 };
 
 export type RagDeps = {
-  authorizeFile?: (accessToken: string, rootFolderId: string, fileId: string, fileName: string) => Promise<void>;
+  authorizeFile?: (accessToken: string, rootFolderId: string, fileId: string, fileName: string) => Promise<{ size?: string }>;
   assertRagAccess?: typeof assertRagAccess;
   isCurrentRagIndex?: typeof isCurrentRagIndex;
   getSettings: typeof getSettings;
@@ -38,7 +38,9 @@ export type RagDeps = {
 export const defaultRagDeps: RagDeps = {
   authorizeFile: async (accessToken, rootFolderId, fileId, fileName) => {
     const { files } = await getFileListFromMeta(accessToken, rootFolderId);
-    if (!files.some((file) => file.id === fileId && file.name === fileName)) throw new Error("File does not belong to this workspace path");
+    const file = files.find(file => file.id === fileId && file.name === fileName);
+    if (!file) throw new Error("File does not belong to this workspace path");
+    return file;
   },
   assertRagAccess, isCurrentRagIndex,
   getSettings,
@@ -124,6 +126,20 @@ export async function handleRagAction(
         return jsonWithCookie({ ok: true, skipped: true });
       }
 
+      if (fileId) {
+        const file = await deps.authorizeFile?.(validTokens.accessToken, validTokens.rootFolderId, fileId, fileName);
+        if (await exceedsDriveRagLimit(validTokens.accessToken, fileId, file?.size)) {
+          const old = ragSetting.files[fileName];
+          if (old) {
+            const removed = !old.fileId || await deps.deleteSingleFileFromRag(apiKey, old.fileId, { rootFolderId: validTokens.rootFolderId });
+            if (removed) delete ragSetting.files[fileName];
+            else ragSetting.files[fileName] = toPendingRagInfo(old, old.fileId);
+            await deps.saveSettings(validTokens.accessToken, validTokens.rootFolderId, settings);
+          }
+          return jsonWithCookie({ ok: true, skipped: true, reason: "file-too-large" });
+        }
+      }
+
       // Ensure store exists. Older settings may point to text-only stores; switch
       // the default auto-registration store to gemini-embedding-2 for images.
       if (!(deps.isCurrentRagIndex ? deps.isCurrentRagIndex(ragSetting, validTokens.rootFolderId, storeKey) : ragSetting.storeName && ragSetting.embeddingModel === config.model)) {
@@ -139,7 +155,6 @@ export async function handleRagAction(
 
       let uploadContent: string | Uint8Array;
       if (fileId) {
-        await deps.authorizeFile?.(validTokens.accessToken, validTokens.rootFolderId, fileId, fileName);
         try {
           uploadContent = await deps.readFileBytes(validTokens.accessToken, fileId);
         } catch (error) {
@@ -311,10 +326,17 @@ export async function handleRagAction(
       let stillPendingCount = 0;
 
       for (const [fileName, info] of pendingEntries) {
-        if (
-          !isRagEligible(fileName) ||
-          matchesExcludePatterns(fileName, retryRagSetting.excludePatterns || [])
-        ) {
+        const driveFileId = nameToFileId[fileName];
+        let excluded = !isRagEligible(fileName) || matchesExcludePatterns(fileName, retryRagSetting.excludePatterns);
+        if (!excluded && driveFileId) {
+          try {
+            excluded = await exceedsDriveRagLimit(validTokens.accessToken, driveFileId, retryRemoteMeta.files[driveFileId].size);
+          } catch {
+            stillPendingCount++;
+            continue;
+          }
+        }
+        if (excluded) {
           // Excluded/ineligible file should never be retried.
           if (info.fileId) {
             const deleted = await deps.deleteSingleFileFromRag(retryApiKey, info.fileId, { rootFolderId: validTokens.rootFolderId });
@@ -327,7 +349,6 @@ export async function handleRagAction(
           delete retryRagSetting.files[fileName];
           continue;
         }
-        const driveFileId = nameToFileId[fileName];
         if (!driveFileId) {
           // File no longer exists on Drive, remove from tracking
           delete retryRagSetting.files[fileName];
