@@ -60,7 +60,13 @@ export async function action({ request }: Route.ActionArgs) {
     }
   }
   if (body.action === "verify") {
-    const key = requestedProviderKey(body.apiKey, validTokens.openaiApiKey || "") || await decryptSavedProviderKey(settings.openai, typeof body.password === "string" ? body.password : "", "OpenAI", noStore, settings.encryption);
+    let key = requestedProviderKey(body.apiKey, validTokens.openaiApiKey || "");
+    if (!key && settings.openai?.encryptedApiKey) {
+      if (typeof body.password !== "string" || !body.password) {
+        return Response.json({ code: "OPENAI_KEY_LOCKED", error: "Unlock the saved OpenAI key in Settings > General." }, { status: 401, headers: noStore });
+      }
+      key = await decryptSavedProviderKey(settings.openai, body.password, "OpenAI", noStore, settings.encryption);
+    }
     if (!key || key.length > 1024 || /[\r\n]/.test(key)) return Response.json({ error: "Enter an API key or unlock the saved key in General." }, { status: 400, headers: noStore });
     try { return Response.json({ models: await discoverOpenAIModels(key, request.signal) }, { headers: noStore }); }
     catch (error) { if (error instanceof Response) return error; return Response.json({ error: error instanceof Error ? error.message : "Could not fetch models" }, { status: 502, headers: noStore }); }

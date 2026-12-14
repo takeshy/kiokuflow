@@ -17,6 +17,8 @@ export interface TranslationStrings {
   "header.plugins": string;
   "header.manual": string;
   "header.menu": string;
+  "header.openingSettings": string;
+  "header.openSettingsDirectly": string;
   "header.launcher": string;
   "header.quickTimeline": string;
   "header.secretManager": string;
@@ -1583,6 +1585,8 @@ const en: TranslationStrings = {
   "header.plugins": "Plugins",
   "header.manual": "Manual",
   "header.menu": "Menu",
+  "header.openingSettings": "Opening settings…",
+  "header.openSettingsDirectly": "Open settings directly",
   "header.launcher": "Open launcher",
   "header.quickTimeline": "Write to Timeline",
   "header.secretManager": "Open Secret Manager",
@@ -3148,6 +3152,8 @@ const ja: TranslationStrings = {
   "header.plugins": "プラグイン",
   "header.manual": "マニュアル",
   "header.menu": "メニュー",
+  "header.openingSettings": "設定を読み込み中…",
+  "header.openSettingsDirectly": "設定を直接開く",
   "header.launcher": "ランチャーを開く",
   "header.quickTimeline": "タイムラインにさっと書く",
   "header.secretManager": "シークレット管理を開く",

@@ -1,10 +1,11 @@
 import { useState, useEffect, useRef } from "react";
 import { BrandMigrationNotice } from "~/components/BrandMigrationNotice";
-import { Link } from "react-router";
+import { Link, useNavigation } from "react-router";
 import {
   MessageSquare,
   GitBranch,
   Settings,
+  Loader2,
   LogOut,
   Puzzle,
   WifiOff,
@@ -86,6 +87,45 @@ export function Header({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const pluginMenuRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
+  const navigation = useNavigation();
+  const openingSettings = navigation.location?.pathname === "/settings";
+  const [offerDirectLink, setOfferDirectLink] = useState(false);
+
+  // Another router navigation cancels the in-flight settings loader. Keep
+  // the first request alive, but let the user bypass a stalled SPA navigation.
+  useEffect(() => {
+    if (!openingSettings) {
+      setOfferDirectLink(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setOfferDirectLink(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [openingSettings]);
+
+  const direct = openingSettings && offerDirectLink;
+  const settingsLabel = direct ? t("header.openSettingsDirectly") : t("common.settings");
+  const settingsLink = (
+    <Link
+      to="/settings"
+      reloadDocument={direct}
+      role={isMobile ? "menuitem" : undefined}
+      aria-busy={openingSettings}
+      title={openingSettings && !direct ? t("header.openingSettings") : settingsLabel}
+      onClick={event => {
+        if (openingSettings && !direct && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+          event.preventDefault();
+          return;
+        }
+        if (isMobile) setMobileMenuOpen(false);
+      }}
+      className={isMobile
+        ? "flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
+        : "flex items-center gap-1 rounded p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"}
+    >
+      {openingSettings && !direct ? <Loader2 size={ICON.MD} className="animate-spin" /> : <Settings size={ICON.MD} />}
+      <span className="text-sm">{settingsLabel}</span>
+    </Link>
+  );
 
   // Close plugin menu on click outside
   useEffect(() => {
@@ -196,7 +236,7 @@ export function Header({
               aria-expanded={mobileMenuOpen}
               aria-haspopup="menu"
             >
-              <Menu size={ICON.MD} />
+              {openingSettings && !direct ? <Loader2 size={ICON.MD} className="animate-spin" /> : <Menu size={ICON.MD} />}
             </button>
             {mobileMenuOpen && (
               <div
@@ -226,15 +266,7 @@ export function Header({
                   </button>
                 )}
                 <div className="my-1 border-t border-gray-200 dark:border-gray-700" />
-                <Link
-                  to="/settings"
-                  role="menuitem"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex w-full items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-gray-700"
-                >
-                  <Settings size={ICON.MD} />
-                  {t("common.settings")}
-                </Link>
+                {settingsLink}
                 <a
                   href="/manual"
                   target="_blank"
@@ -368,14 +400,7 @@ export function Header({
         )}
 
         {/* Settings */}
-        <Link
-          to="/settings"
-          className="flex items-center gap-1 rounded p-1 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
-          title={t("common.settings")}
-        >
-          <Settings size={ICON.MD} />
-          {!isMobile && <span className="text-sm">{t("common.settings")}</span>}
-        </Link>
+        {settingsLink}
 
         {/* Manual */}
         <a

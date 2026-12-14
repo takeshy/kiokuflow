@@ -14,20 +14,29 @@ export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBus
   const stored = !!settings.openai?.encryptedApiKey;
   const [unlocked, setUnlocked] = useState(false);
   const { apiKey, enabledModels, verified } = draft;
+  const [changingKey, setChangingKey] = useState(false);
+  const showKeyInput = !stored || changingKey || !!apiKey;
   const models = modelChoices(draft);
   const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   useEffect(() => {
+    setChangingKey(false);
     const controller = new AbortController();
     fetch("/api/openai/settings", { cache: "no-store", signal: controller.signal }).then(response => response.ok ? response.json() : null).then(data => { if (data) setUnlocked(data.unlocked); }).catch(() => {});
     return () => controller.abort();
-  }, []);
+  }, [settings.openai?.encryptedApiKey]);
   const submit = async (action: "verify" | "remove") => {
     setBusy(true); onBusyChange(true); setNotice("");
     try {
-      const response = await fetch("/api/openai/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action, apiKey }) });
+      const body = action === "verify" && apiKey.trim() ? { action, apiKey } : { action };
+      const response = await fetch("/api/openai/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const data = await response.json();
+      if (data.code === "OPENAI_KEY_LOCKED") {
+        setUnlocked(false);
+        setNotice(ja ? "一般設定で保存済みのOpenAI APIキーのロックを解除してください。" : data.error);
+        return;
+      }
       if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
       if (action === "verify") {
         const available = new Set((data.models as OpenAIModelEntry[]).map(model => model.id));
@@ -47,7 +56,15 @@ export function OpenAISettings({ settings, onOpenGeneral, draft, onChange, onBus
     <p className="text-sm" role="status">{stored ? unlocked ? (ja ? "接続キー：ロック解除済み" : "API key: unlocked") : (ja ? "接続キー：保存済み・ロック中" : "API key: saved, locked") : (ja ? "APIキーは未設定です。" : "No API key saved.")}</p>
     {!encryptionReady && <p className="text-xs text-gray-500">{ja ? "一般設定で暗号化用の鍵を作成してください。作成後はパスワードなしでAPIキーを保存できます。" : "Create encryption keys in General first. Saving an API key then needs no password."}</p>}
     {onOpenGeneral && <button type="button" disabled={busy} onClick={onOpenGeneral} className="text-sm text-blue-600 hover:underline">{ja ? "一般設定で暗号化・ロック解除を管理" : "Manage encryption and unlocking in General"}</button>}
-    <label className="block text-sm">OpenAI API key<input type="password" autoComplete="off" value={apiKey} disabled={busy || !encryptionReady} onChange={event => { onChange({ ...draft, apiKey: event.target.value, verified: false, models: [], dirty: true }); setNotice(""); }} className={inputClass} placeholder={stored ? (ja ? "空欄で現在のキーを保持" : "Leave blank to keep current key") : "sk-…"} /></label>
+    {/* A password manager can fill even an autocomplete="off" input on reload.
+        Keep it out of the form until the user explicitly requests a replacement. */}
+    {showKeyInput ? (
+      <label className="block text-sm">OpenAI API key<input type="password" autoComplete="off" value={apiKey} disabled={busy || !encryptionReady} onChange={event => { onChange({ ...draft, apiKey: event.target.value, verified: false, models: [], dirty: true }); setNotice(""); }} className={inputClass} placeholder={stored ? (ja ? "空欄で現在のキーを保持" : "Leave blank to keep current key") : "sk-…"} /></label>
+    ) : (
+      <button type="button" disabled={busy || !encryptionReady} onClick={() => { setChangingKey(true); setNotice(""); }} className="block rounded border px-3 py-2 text-sm disabled:opacity-50">
+        {ja ? "APIキーを変更" : "Change API key"}
+      </button>
+    )}
     <div className="flex flex-wrap gap-3 text-sm">
       <button type="button" disabled={busy} onClick={() => void submit("verify")} className="rounded border px-3 py-2 disabled:opacity-50">{ja ? "モデル情報を取得" : "Fetch model information"}</button>
       <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer" className="self-center text-blue-600 underline">{ja ? "APIキーを取得" : "Get an API key"}</a>

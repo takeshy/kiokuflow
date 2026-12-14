@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { action } from "~/routes/settings";
+import { action as openAISettings } from "~/routes/api.openai.settings";
 import { DEFAULT_USER_SETTINGS, GEMINI_4_NEON, type UserSettings } from "~/types/settings";
 import { configureCommonPassword } from "./api-key-password.server";
 import { decryptStoredApiKey } from "./api-key-crypto";
@@ -85,6 +86,36 @@ for (const fail of [false, true]) test(`one form Save ${fail ? "keeps all provid
   assert.equal(tokens?.compatibleApiKeys?.openrouter, "new-router"); assert.equal(tokens?.compatibleApiKeys?.opencodego, "new-go");
   assert.doesNotMatch(JSON.stringify(body), /new-tavily|new-brave|new-openai|new-jev|new-router|new-go|encryptedApiKey/);
   assert.ok(Object.values(body.providerDrafts).every((draft: unknown) => (draft as { apiKey: string; dirty: boolean }).apiKey === "" && !(draft as { dirty: boolean }).dirty));
+});
+
+test("model discovery after a reload uses the OpenAI key from the Save cookie and stops when locked", async t => {
+  clearSettingsCache();
+  const { settings: initial } = await configureCommonPassword(DEFAULT_USER_SETTINGS, "encryption-password");
+  let settings = initial;
+  const authorizations: (string | null)[] = [];
+  t.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("https://www.googleapis.com/drive/v3/files?")) return Response.json({ files: [{ id: "settings", name: SETTINGS_FILE_NAME }] });
+    if (url.startsWith("https://www.googleapis.com/drive/v3/files/settings")) return Response.json(settings);
+    if (url.startsWith("https://www.googleapis.com/upload/drive/v3/files/settings")) { settings = JSON.parse(String(init?.body)); return Response.json({ id: "settings" }); }
+    assert.equal(url, "https://api.openai.com/v1/models");
+    authorizations.push(new Headers(init?.headers).get("Authorization"));
+    return Response.json({ data: [{ id: "gpt-6.1-sol" }] });
+  });
+  const saved = await action(args(await request({ openai: drafts.openai })));
+  assert.equal((await saved.json()).success, true);
+  clearSettingsCache();
+  const verify = (cookie: string) => openAISettings(args(new Request("https://kiokuflow.example/api/openai/settings", {
+    method: "POST", headers: { Origin: "https://kiokuflow.example", Cookie: cookie, "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "verify" }),
+  })));
+  const refreshed = await verify(saved.headers.get("Set-Cookie")!.split(";")[0]);
+  assert.equal(refreshed.status, 200);
+  assert.equal((await refreshed.json()).models[0].id, "gpt-6.1-sol");
+  const locked = await verify((await request({})).headers.get("Cookie")!);
+  assert.equal(locked.status, 401);
+  assert.equal((await locked.json()).code, "OPENAI_KEY_LOCKED");
+  assert.deepEqual(authorizations, ["Bearer new-openai", "Bearer new-openai"]);
 });
 
 test("only dirty provider drafts are submitted and shared Save supports embedding-only selections", async t => {

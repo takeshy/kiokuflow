@@ -4,6 +4,12 @@
 
 const CACHE_NAME = "gemihub-sw-v1";
 
+// Settings must reflect the current session. In particular a slow settings
+// navigation must never receive the cached IDE document after the 3s timeout.
+function isSettingsPage(pathname) {
+  return pathname === "/settings" || pathname === "/settings/";
+}
+
 // ---- Install ----
 self.addEventListener("install", (event) => {
   // Precache the index page so the app shell is available offline immediately.
@@ -45,6 +51,7 @@ self.addEventListener("message", (event) => {
     event.waitUntil(
       caches.open(CACHE_NAME).then(function (cache) {
         var promises = urls.map(function (url) {
+          if (isSettingsPage(new URL(url, self.location.origin).pathname)) return;
           return cache.match(url).then(function (existing) {
             if (existing) return; // Already cached
             return fetch(url, { credentials: "same-origin" })
@@ -78,8 +85,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Skip React Router single-fetch data requests — handled by clientLoader
-  if (url.pathname.endsWith(".data")) {
+  // Let React Router check for route updates and load fresh session data.
+  if (url.pathname === "/__manifest" || url.pathname.endsWith(".data") || isSettingsPage(url.pathname)) {
     return;
   }
 
