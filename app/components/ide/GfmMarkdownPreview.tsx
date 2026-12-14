@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { lazy, memo, Suspense, useId, useMemo } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeHighlight from "rehype-highlight";
@@ -8,6 +8,8 @@ import { useI18n } from "~/i18n/context";
 import { slugifyHeading } from "~/utils/wiki-subpath";
 import { isLocalDocumentHref, localHrefHeading, resolveLocalHrefFile, resolveWikiTarget } from "~/utils/wiki-links";
 import type { FileListItem } from "~/contexts/EditorContext";
+
+const TurtlePreview = lazy(() => import("./TurtlePreview"));
 
 /** Recursively extract plain text from react-markdown children. */
 function nodeText(value: unknown): string {
@@ -219,7 +221,10 @@ function GfmMarkdownPreview({
   scrollTables?: boolean;
   embedTrail?: string[];
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
+  // The IDE can mount several notes (including embeds) with the same citations.
+  const footnotePrefix = `note-${useId()}-`;
+  const footnoteLabel = language === "ja" ? "脚注" : "Footnotes";
   const processedContent = useMemo(() => (
     fileList ? preprocessWikiLinks(preprocessEmbeds(content)) : content
   ), [content, fileList]);
@@ -227,8 +232,20 @@ function GfmMarkdownPreview({
   return (
     <ReactMarkdown
       remarkPlugins={[remarkGfm, remarkCallouts]}
+      remarkRehypeOptions={{ clobberPrefix: footnotePrefix, footnoteLabel }}
       rehypePlugins={[rehypeHighlight]}
       components={{
+        pre({ node, children, ...props }) {
+          const code = node?.children[0];
+          if (code?.type === "element" && code.tagName === "code") {
+            const classes = code.properties.className;
+            if (Array.isArray(classes) && classes.some(name => /^language-(turtle|ttl)$/i.test(String(name)))) {
+              const source = nodeText(children).replace(/\n$/, "");
+              return <Suspense fallback={<pre {...props}>{children}</pre>}><TurtlePreview source={source} /></Suspense>;
+            }
+          }
+          return <pre {...props}>{children}</pre>;
+        },
         ...(scrollTables && { table: ({ children }) => <div className="max-w-full overflow-x-auto"><table>{children}</table></div> }),
         img({ src, ...props }) {
           if (typeof src === "string" && src.startsWith("__embed__") && fileList) {
@@ -239,12 +256,39 @@ function GfmMarkdownPreview({
           return <img src={src} width={size?.[1]} height={size?.[2]} {...props} />;
         },
         h1: ({ children }) => <h1 id={slugifyHeading(nodeText(children))}>{children}</h1>,
-        h2: ({ children }) => <h2 id={slugifyHeading(nodeText(children))}>{children}</h2>,
+        h2: ({ id, children }) => id === "footnote-label"
+          ? <h2 className="sr-only" id={footnotePrefix + "label"}>{children}</h2>
+          : <h2 id={slugifyHeading(nodeText(children))}>{children}</h2>,
         h3: ({ children }) => <h3 id={slugifyHeading(nodeText(children))}>{children}</h3>,
         h4: ({ children }) => <h4 id={slugifyHeading(nodeText(children))}>{children}</h4>,
         h5: ({ children }) => <h5 id={slugifyHeading(nodeText(children))}>{children}</h5>,
         h6: ({ children }) => <h6 id={slugifyHeading(nodeText(children))}>{children}</h6>,
-        a({ href, children, ...props }) {
+        li({ node: _node, id, children, ...props }) {
+          if (!id?.startsWith(footnotePrefix + "fn-")) return <li {...props} id={id}>{children}</li>;
+          const number = id.slice(footnotePrefix.length + 3);
+          return <li {...props} id={id} tabIndex={-1} value={/^\d+$/.test(number) ? Number(number) : props.value}
+            className="rounded focus:bg-amber-100 dark:focus:bg-amber-900">{children}</li>;
+        },
+        a({ href, children, node: _node, ...props }) {
+          if (href?.startsWith("#" + footnotePrefix)) {
+            const targetId = href.slice(1);
+            const suffix = targetId.slice(footnotePrefix.length);
+            const number = suffix.match(/^fn-(\d+)$/)?.[1];
+            const back = suffix.startsWith("fnref-");
+            const position = suffix.match(/^fnref-(\d+(?:-\d+)?)$/)?.[1];
+            return <a {...props} href={href}
+              aria-describedby={back ? undefined : footnotePrefix + "label"}
+              aria-label={back && position ? (language === "ja" ? `本文の参照位置 ${position} に戻る` : `Back to reference ${position}`) : props["aria-label"]}
+              onClick={event => {
+                if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                const target = event.currentTarget.ownerDocument.getElementById(targetId);
+                if (!target) return;
+                event.preventDefault();
+                target.focus({ preventScroll: true });
+                target.scrollIntoView({ block: "center", inline: "nearest" });
+              }}
+            >{number ?? children}</a>;
+          }
           if (href?.startsWith("__wl__") && fileList) {
             const raw = decodeURIComponent(href.slice("__wl__".length));
             const hashIdx = raw.indexOf("#");
