@@ -17,15 +17,18 @@ function Namespaces({ items }: { items: Namespace[] }) {
   </dl>;
 }
 
-export default function TurtlePreview({ source }: { source: string }) {
+export default function TurtlePreview({ source, prefixes }: {
+  source: string;
+  prefixes?: ReadonlyMap<string, string>;
+}) {
   const ja = useI18n().language === "ja";
   const marker = useId();
   const [showSource, setShowSource] = useState(false);
   const [zoom, setZoom] = useState(1);
   const diagram = useMemo(() => {
-    try { return buildTurtleDiagram(source); }
+    try { return buildTurtleDiagram(source, prefixes); }
     catch (error) { return { kind: "error", message: error instanceof Error ? error.message : "" } as const; }
-  }, [source]);
+  }, [source, prefixes]);
   const code = <pre className="overflow-x-auto bg-gray-900 p-4 text-sm text-gray-100"><code className="language-turtle">{source}</code></pre>;
   if (diagram.kind === "large" || diagram.kind === "error") {
     return <div className="not-prose my-4">

@@ -5,6 +5,7 @@ import rehypeHighlight from "rehype-highlight";
 import { MermaidCodeBlock } from "./MermaidCodeBlock";
 import { WikiEmbed } from "~/components/editor/WikiEmbed";
 import { useI18n } from "~/i18n/context";
+import { extendTurtlePrefixes } from "~/services/turtle-prefixes";
 import { slugifyHeading } from "~/utils/wiki-subpath";
 import { isLocalDocumentHref, localHrefHeading, resolveLocalHrefFile, resolveWikiTarget } from "~/utils/wiki-links";
 import type { FileListItem } from "~/contexts/EditorContext";
@@ -23,6 +24,8 @@ function nodeText(value: unknown): string {
 
 type MarkdownNode = {
   type?: string;
+  lang?: string | null;
+  position?: { start: { offset?: number } };
   value?: string;
   children?: MarkdownNode[];
   data?: {
@@ -165,6 +168,21 @@ function remarkCallouts() {
   return (tree: MarkdownNode) => visitBlockquotes(tree);
 }
 
+function remarkTurtlePrefixes(byOffset: Map<number, ReadonlyMap<string, string>>) {
+  return (tree: MarkdownNode) => {
+    let prefixes: ReadonlyMap<string, string> = new Map();
+    function visit(node: MarkdownNode) {
+      const offset = node.position?.start.offset;
+      if (node.type === "code" && /^(turtle|ttl)$/i.test(node.lang ?? "") && offset !== undefined) {
+        byOffset.set(offset, prefixes);
+        prefixes = extendTurtlePrefixes(prefixes, node.value ?? "");
+      }
+      node.children?.forEach(visit);
+    }
+    visit(tree);
+  };
+}
+
 function preprocessWikiLinks(content: string): string {
   // Split by code fences and inline code spans to avoid processing inside them
   const parts = content.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
@@ -224,6 +242,7 @@ function GfmMarkdownPreview({
   const { t, language } = useI18n();
   // The IDE can mount several notes (including embeds) with the same citations.
   const footnotePrefix = `note-${useId()}-`;
+  const turtlePrefixes = new Map<number, ReadonlyMap<string, string>>();
   const footnoteLabel = language === "ja" ? "脚注" : "Footnotes";
   const processedContent = useMemo(() => (
     fileList ? preprocessWikiLinks(preprocessEmbeds(content)) : content
@@ -231,7 +250,7 @@ function GfmMarkdownPreview({
 
   return (
     <ReactMarkdown
-      remarkPlugins={[remarkGfm, remarkCallouts]}
+      remarkPlugins={[remarkGfm, remarkCallouts, [remarkTurtlePrefixes, turtlePrefixes]]}
       remarkRehypeOptions={{ clobberPrefix: footnotePrefix, footnoteLabel }}
       rehypePlugins={[rehypeHighlight]}
       components={{
@@ -241,7 +260,11 @@ function GfmMarkdownPreview({
             const classes = code.properties.className;
             if (Array.isArray(classes) && classes.some(name => /^language-(turtle|ttl)$/i.test(String(name)))) {
               const source = nodeText(children).replace(/\n$/, "");
-              return <Suspense fallback={<pre {...props}>{children}</pre>}><TurtlePreview source={source} /></Suspense>;
+              return (
+                <Suspense fallback={<pre {...props}>{children}</pre>}>
+                  <TurtlePreview source={source} prefixes={turtlePrefixes.get(node?.position?.start.offset ?? -1)} />
+                </Suspense>
+              );
             }
           }
           return <pre {...props}>{children}</pre>;

@@ -1,5 +1,5 @@
 import { Graph, layout, type Point } from "@dagrejs/dagre";
-import { Parser, type Term } from "n3";
+import { Lexer, Parser, type Term } from "n3";
 
 interface Node {
   x: number;
@@ -34,11 +34,47 @@ function labelSize(text: string) {
   return { label, width };
 }
 
-export function buildTurtleDiagram(source: string) {
-  if (source.length > MAX_SOURCE_LENGTH) return { kind: "large" } as const;
+function parseTurtle(source: string) {
   const namespaces: Namespace[] = [];
   const triples = new Parser({ format: "Turtle", blankNodePrefix: "_:" }).parse(source, null,
     (prefix, iri) => namespaces.push({ prefix: prefix + ":", iri: iri.value }));
+  return { namespaces, triples };
+}
+
+// Some examples use ex:label/Name for ex:label\/Name. Skip comments, IRIs
+// and all four literal forms so the preview never rewrites their contents.
+function escapeLocalPaths(source: string) {
+  const protectedText = /(#[^\r\n]*|<[^<>\r\n]*>|"""(?:\\[\s\S]|(?!""")[^\\])*"""|'''(?:\\[\s\S]|(?!''')[^\\])*'''|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*')/g;
+  const path = /(?<![\p{L}\p{N}_.-])[\p{L}\p{N}_.-]*:[\p{L}\p{N}_.-]+(?:\/[\p{L}\p{N}_.-]+)+/gu;
+  return source.split(protectedText).map((part, index) => index % 2 ? part
+    : part.replace(path, name => name.replaceAll("/", "\\/"))).join("");
+}
+
+function parseSnippet(source: string, prefixes?: ReadonlyMap<string, string>) {
+  try {
+    return parseTurtle(source);
+  } catch (error) {
+    const snippet = escapeLocalPaths(source);
+    const missing = new Map<string, string>();
+    const local = new Set<string>();
+    for (const token of new Lexer({ n3: false }).tokenize(snippet)) {
+      if (token.type === "prefix" && token.value !== undefined) local.add(token.value);
+      if (token.type !== "prefixed" && token.type !== "type") continue;
+      const prefix = token.prefix;
+      if (prefix === undefined || local.has(prefix)) continue;
+      const iri = prefixes?.get(prefix) ?? (prefix === "skosxl" ? "http://www.w3.org/2008/05/skos-xl#" : undefined);
+      if (iri) missing.set(prefix, iri);
+    }
+    if (!missing.size && snippet === source) throw error;
+    // Keep the original line numbers and the source toggle unchanged.
+    const header = Array.from(missing, ([prefix, iri]) => `@prefix ${prefix}: <${iri}> . `).join("");
+    return parseTurtle(header + snippet);
+  }
+}
+
+export function buildTurtleDiagram(source: string, prefixesInScope?: ReadonlyMap<string, string>) {
+  if (source.length > MAX_SOURCE_LENGTH) return { kind: "large" } as const;
+  const { namespaces, triples } = parseSnippet(source, prefixesInScope);
   if (triples.length > MAX_TRIPLES) return { kind: "large" } as const;
   if (!triples.length) return { kind: "namespaces", namespaces } as const;
 
