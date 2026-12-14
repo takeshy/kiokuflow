@@ -27,12 +27,13 @@ test("README and landing-page image references exist", () => {
   const referenced = new Set<string>();
   for (const fileName of ["README.md", "README_ja.md", "app/routes/lp.tsx"]) {
     const source = readFileSync(path.resolve(fileName), "utf8");
-    for (const match of source.matchAll(/(?:\.\/public)?\/images\/([\w.-]+)/g)) {
-      referenced.add(match[1]);
+    for (const match of source.matchAll(/(?:(?:\.\/)?(public|docs))?\/images\/([\w.-]+)/g)) {
+      const [, directory = "public", image] = match;
+      referenced.add(path.join(directory, "images", image));
     }
   }
 
-  for (const fileName of referenced) {
-    assert.equal(existsSync(path.resolve("public/images", fileName)), true, `${fileName} must exist in public/images`);
+  for (const imagePath of referenced) {
+    assert.equal(existsSync(path.resolve(imagePath)), true, `${imagePath} must exist`);
   }
 });

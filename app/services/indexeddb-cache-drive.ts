@@ -687,41 +687,160 @@ export async function deleteEditHistoryEntry(fileId: string): Promise<void> {
   }
 }
 
-/**
- * Atomically apply metadata from a completed background Push while preserving
- * whatever content is currently cached. The dirty marker is removed only when
- * no newer local write replaced the snapshot that was pushed.
- */
-export async function applyPushedFileMetadata(
-  fileId: string,
-  pushedContent: string,
-  metadata: { md5Checksum: string; modifiedTime: string },
-): Promise<boolean> {
-  if (typeof indexedDB === "undefined") return false;
+// Read only requested records in one snapshot. Pull needs just checksums,
+// so avoid retaining all the cached file bodies for a large download.
+export async function readSyncFiles<T>(
+  ids: Iterable<string>, select: (file: CachedFile, history?: CachedEditHistoryEntry) => T,
+  includeHistory = false,
+): Promise<Map<string, T>> {
+  const results = new Map<string, T>();
+  const keys = [...new Set(ids)];
+  if (!keys.length || typeof indexedDB === "undefined") return results;
   const db = await getDB();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction(["files", "editHistory"], "readwrite");
+    const tx = db.transaction(includeHistory ? ["files", "editHistory"] : ["files"], "readonly");
+    tx.oncomplete = () => resolve(results);
+    tx.onabort = () => reject(tx.error ?? new Error("Sync snapshot aborted"));
+    for (const id of keys) {
+      const file = tx.objectStore("files").get(id);
+      const history = includeHistory ? tx.objectStore("editHistory").get(id) : undefined;
+      // Requests are processed in order, so both results are ready here.
+      (history ?? file).onsuccess = () => {
+        if (file.result) results.set(id, select(file.result, history?.result));
+      };
+    }
+  });
+}
+
+type PushCompletion = {
+  fileId: string;
+  content: string;
+  // A reverted file only needs its dirty marker cleared.
+  metadata?: { md5Checksum: string; modifiedTime: string };
+};
+
+export async function applyPushBatch(
+  changes: PushCompletion[], deletions: PendingDeletion[] = [],
+): Promise<Set<string>> {
+  const matched = new Set<string>();
+  if ((!changes.length && !deletions.length) || typeof indexedDB === "undefined") return matched;
+  const db = await getDB();
+  return new Promise((resolve, reject) => {
+    const stores = ["files", "editHistory", "pendingDeletions"];
+    if (deletions.length) stores.push("syncMeta");
+    const tx = db.transaction(stores, "readwrite");
     const files = tx.objectStore("files");
     const history = tx.objectStore("editHistory");
-    let matched = false;
-    const request = files.get(fileId);
-    request.onsuccess = () => {
-      const cached = request.result as CachedFile | undefined;
-      if (!cached) return;
-      matched = cached.content === pushedContent;
-      files.put({
-        ...cached,
-        md5Checksum: metadata.md5Checksum,
-        modifiedTime: metadata.modifiedTime,
-        cachedAt: Date.now(),
-      });
-      if (matched) history.delete(fileId);
-    };
-    request.onerror = () => tx.abort();
+    const pending = tx.objectStore("pendingDeletions");
     tx.oncomplete = () => resolve(matched);
-    tx.onerror = () => reject(tx.error);
-    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
+    tx.onabort = () => reject(tx.error ?? new Error("Push transaction aborted"));
+    if (deletions.length) {
+      const completed: string[] = [];
+      for (const { fileId, queuedAt } of deletions) {
+        const request = pending.get(fileId);
+        request.onsuccess = () => {
+          if (request.result?.queuedAt !== queuedAt) return;
+          pending.delete(fileId);
+          completed.push(fileId);
+        };
+      }
+      // This read runs after all reservation checks in the same transaction.
+      // Restored and requeued files still need their baseline for conflict checks.
+      const sync = tx.objectStore("syncMeta");
+      const baseline = sync.get("current");
+      baseline.onsuccess = () => {
+        const meta = baseline.result as LocalSyncMeta | undefined;
+        if (!meta || !completed.length) return;
+        for (const id of completed) delete meta.files[id];
+        sync.put(meta);
+      };
+    }
+    for (const { fileId, content, metadata } of changes) {
+      const request = files.get(fileId);
+      request.onsuccess = () => {
+        const cached = request.result as CachedFile | undefined;
+        if (!cached) return;
+        if (metadata) files.put({ ...cached, md5Checksum: metadata.md5Checksum,
+          modifiedTime: metadata.modifiedTime, cachedAt: Date.now() });
+        if (cached.content === content) {
+          matched.add(fileId);
+          history.delete(fileId);
+        }
+      };
+    }
   });
+}
+
+export async function applyPushedFileMetadata(
+  fileId: string, content: string, metadata: { md5Checksum: string; modifiedTime: string },
+): Promise<boolean> {
+  return (await applyPushBatch([{ fileId, content, metadata }])).has(fileId);
+}
+
+type PullEntry = LocalSyncMeta["files"][string];
+export type PullChange = { fileId: string } & (
+  | { action: "remove" }
+  | { action: "replace"; entry: PullEntry; file: CachedFile }
+  | { action: "register" | "rename" | "evict"; entry: PullEntry }
+);
+
+// Only clean files reach this stage. Recheck inside the write transaction so
+// edits made during download keep both their bytes and their old baseline.
+export async function commitIncrementalPull(changes: PullChange[], pending: PendingDeletion[]) {
+  const conflicts: string[] = [];
+  const applied: string[] = [];
+  if (!changes.length) return { conflicts, applied };
+  const queuedAt = new Map(pending.map(d => [d.fileId, d.queuedAt]));
+  const db = await getDB();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(["files", "editHistory", "pendingDeletions", "syncMeta"], "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Pull transaction aborted"));
+    const files = tx.objectStore("files");
+    const history = tx.objectStore("editHistory");
+    const deletions = tx.objectStore("pendingDeletions");
+    const sync = tx.objectStore("syncMeta");
+    const baseline = sync.get("current");
+    baseline.onsuccess = () => {
+      const meta: LocalSyncMeta = baseline.result ?? { id: "current", files: {} };
+      let remaining = changes.length;
+      for (const change of changes) {
+        const { fileId } = change;
+        const dirty = history.getKey(fileId);
+        const deletion = deletions.get(fileId);
+        deletion.onsuccess = () => {
+          if (dirty.result !== undefined) {
+            conflicts.push(fileId);
+          } else if (!deletion.result || deletion.result.queuedAt === queuedAt.get(fileId)) {
+            if (change.action === "remove") {
+              files.delete(fileId);
+              delete meta.files[fileId];
+            } else {
+              if (deletion.result) deletions.delete(fileId);
+              if (change.action === "replace") files.put(withFrontmatter(change.file));
+              if (change.action === "evict") files.delete(fileId);
+              if (change.action === "rename") {
+                const read = files.get(fileId);
+                read.onsuccess = () => {
+                  const name = change.entry.name;
+                  if (read.result && name && read.result.fileName !== name) {
+                    files.put(withFrontmatter({ ...read.result, fileName: name }));
+                  }
+                };
+              }
+              meta.files[fileId] = change.entry;
+              applied.push(fileId);
+            }
+          }
+          if (--remaining === 0) {
+            meta.lastUpdatedAt = new Date().toISOString();
+            sync.put(meta);
+          }
+        };
+      }
+    };
+  });
+  return { conflicts, applied };
 }
 
 export async function getLocallyModifiedFileIds(): Promise<Set<string>> {

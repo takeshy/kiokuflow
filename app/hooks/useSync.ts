@@ -4,7 +4,10 @@ import {
   getLocalSyncMeta,
   getCachedFile,
   setCachedFile,
-  applyPushedFileMetadata,
+  applyPushBatch,
+  commitIncrementalPull,
+  readSyncFiles,
+  type PullChange,
   deleteCachedFile,
   getAllCachedFileIds,
   commitFullPull,
@@ -15,12 +18,11 @@ import {
   deleteEditHistoryEntry,
   pruneOrphanedEditHistory,
   getPendingDeletions,
-  deletePendingDeletion,
-  bulkRemoveLocalSyncMetaEntries,
   patchLocalSyncMeta,
   type LocalSyncMeta,
 } from "~/services/indexeddb-cache-drive";
-import { addCommitBoundary, getPushHistoryDiff, hasNetContentChange } from "~/services/edit-history-local";
+import { addCommitBoundary } from "~/services/edit-history-local";
+import { preparePushBatch, uploadPushBatch } from "~/services/sync-push-client";
 import { resolveDriveChoices, resumeConflictHistory } from "./resolve-drive-conflicts";
 import type { ConflictChoice } from "~/services/conflict-resolution";
 import { awaitPendingCacheSaves } from "~/services/cache-save-queue";
@@ -190,7 +192,7 @@ export function useSync() {
       if (!navigator.onLine) return;
       if (syncStatusRef.current !== "idle") return;
       void resumeConflictHistory();
-      const res = await fetch("/api/sync");
+      const res = await fetch("/api/sync?view=meta");
       if (!res.ok) return;
       const data = await res.json();
       const remoteMeta = data.remoteMeta as SyncMeta | null;
@@ -244,13 +246,9 @@ export function useSync() {
         // Auto-clean stale entries: in localMeta but not in remoteMeta,
         // with no cached content. These are locally-deleted files whose
         // metadata is stale — no user action needed.
-        const staleIds: string[] = [];
-        for (const id of Object.keys(localFiles)) {
-          if (id.startsWith("new:")) continue;
-          if (remoteMeta.files[id]) continue;
-          const cached = await getCachedFile(id);
-          if (!cached) staleIds.push(id);
-        }
+        const missing = Object.keys(localFiles).filter(id => !id.startsWith("new:") && !remoteMeta.files[id]);
+        const cached = await readSyncFiles(missing, () => true);
+        const staleIds = missing.filter(id => !cached.has(id));
 
         const newCount = Object.keys(newEntries).length;
         const metaChanged = newCount > 0 || staleIds.length > 0;
@@ -361,15 +359,14 @@ export function useSync() {
 
       // 1. Fetch fresh remoteMeta (push always uses latest)
       const syncData = await runSyncStep("reading Drive metadata", async (signal) => {
-        const syncRes = await fetch("/api/sync", { signal });
+        const syncRes = await fetch("/api/sync?view=meta", { signal });
         if (!syncRes.ok) throw new Error("Failed to fetch remote meta");
         return syncRes.json();
       });
       const remoteMeta = syncData.remoteMeta as SyncMeta | null;
 
       // 2. Get local state
-      const localMeta = (await getLocalSyncMeta()) ?? null;
-      const modifiedIds = await getLocallyModifiedFileIds();
+      const [localMeta, modifiedIds] = await Promise.all([getLocalSyncMeta(), getLocallyModifiedFileIds()]);
 
       // Queued deletions whose Drive file changed since they were queued are
       // cancelled here (same rule as background polling) so that the pull
@@ -377,7 +374,7 @@ export function useSync() {
       await cancelPendingDeletionsChangedOnRemote(localMeta?.files ?? {}, remoteMeta?.files ?? {});
 
       // 3. Compute diff client-side
-      const diff = computeSyncDiff(localMeta, remoteMeta, modifiedIds);
+      const diff = computeSyncDiff(localMeta ?? null, remoteMeta, modifiedIds);
 
       // 4. Reject push when remote has pending changes (pull first).
       // Apply the same filters as the pull badge (filterActionablePull) so the
@@ -426,111 +423,48 @@ export function useSync() {
 
       // 5. Collect queued soft deletions. They are sent in the same request as
       // file updates below so Push needs only one mutating API round-trip.
-      const pendingDeletions = await getPendingDeletions();
+      const [pendingDeletions, cachedRemote] = await Promise.all([getPendingDeletions(), getCachedRemoteMeta()]);
 
       // 6. Collect modified files and batch update on Drive.
       // All editHistory ids are eligible: tracked files and new/untracked
       // files alike (e.g. right after new: → Drive migration).
-      const cachedRemote = await getCachedRemoteMeta();
-      const filesToPush: Array<{
-        fileId: string;
-        content: string;
-        fileName: string;
-        encoding?: "base64";
-        historyDiff?: { diff: string; stats: { additions: number; deletions: number } };
-      }> = [];
-      const revertedIds: string[] = [];
-      // Skip "new:" files — they haven't been migrated to Drive yet and have no real file ID
-      for (const fid of [...modifiedIds].filter(id => !id.startsWith("new:"))) {
-        const cached = await getCachedFile(fid);
-        if (!cached) continue;
-        const fileName = cached.fileName ?? cachedRemote?.files?.[fid]?.name ?? remoteMeta?.files?.[fid]?.name ?? fid;
-        if (isSyncExcludedPath(fileName)) continue;
-        // Binary files: push with encoding flag (skip hasNetContentChange — text diff not applicable)
-        if (cached.encoding === "base64") {
-          filesToPush.push({ fileId: fid, content: cached.content, fileName, encoding: "base64" });
-          continue;
-        }
-        // Skip files whose content was reverted to synced state (no net change)
-        if (!(await hasNetContentChange(fid))) {
-          revertedIds.push(fid);
-          continue;
-        }
-        const historyDiff = await getPushHistoryDiff(fid);
-        filesToPush.push({
-          fileId: fid,
-          content: cached.content,
-          fileName,
-          ...(historyDiff === null ? {} : { historyDiff }),
-        });
-      }
+      const { filesToPush, reverted } = await preparePushBatch(modifiedIds, cachedRemote?.files, remoteMeta?.files);
 
       // Batch push files to Drive via single API call
       const pushedResultIds = new Set<string>();
       let skippedCount = 0;
       if (filesToPush.length > 0 || pendingDeletions.length > 0) {
-        const pushData = await runSyncStep("uploading files to Drive (completion unconfirmed)", async (signal) => {
-          const pushRes = await fetch("/api/sync", {
-            method: "POST",
-            signal,
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              action: "pushFiles",
-              files: filesToPush.map(({ fileId, content, fileName, encoding, historyDiff }) => ({
-                fileId,
-                content,
-                fileName,
-                ...(encoding ? { encoding } : {}),
-                ...(historyDiff === undefined ? {} : { historyDiff }),
-              })),
-              deleteFileIds: pendingDeletions.map((entry) => entry.fileId),
-              remoteMeta,
-            }),
-          });
-          if (!pushRes.ok) {
-            const details = await pushRes.json().catch(() => null);
-            const message = typeof details?.error === "string"
-              ? details.error
-              : "Failed to push files";
-            throw new Error(`${message} (HTTP ${pushRes.status})`);
-          }
-          return pushRes.json();
-        });
+        const pushData = await runSyncStep("uploading files to Drive (completion unconfirmed)", signal =>
+          uploadPushBatch(filesToPush, pendingDeletions.map(d => d.fileId), remoteMeta, syncData.compactPush === true, signal),
+        );
         skippedCount = Array.isArray(pushData.skippedFileIds)
           ? pushData.skippedFileIds.length
           : 0;
         const failedDeletionIds = new Set<string>(pushData.failedDeletionFileIds ?? []);
-        const deletedIds = pendingDeletions
-          .map((entry) => entry.fileId)
-          .filter((id) => !failedDeletionIds.has(id));
-        await Promise.all(deletedIds.map((id) => deletePendingDeletion(id)));
-        await bulkRemoveLocalSyncMetaEntries(deletedIds);
         if (failedDeletionIds.size > 0) skippedCount += failedDeletionIds.size;
 
         // Update IndexedDB cache with new checksums/timestamps. The dirty
         // marker is cleared atomically and only when the cache still holds the
         // pushed snapshot — edits made while the request was in flight stay
         // dirty so the next Push uploads them.
-        const pushedContentById = new Map(filesToPush.map((f) => [f.fileId, f.content]));
-        for (const r of pushData.results as Array<{ fileId: string; md5Checksum: string; modifiedTime: string }>) {
-          pushedResultIds.add(r.fileId);
-          const pushedContent = pushedContentById.get(r.fileId);
-          if (pushedContent === undefined) continue;
-          await applyPushedFileMetadata(r.fileId, pushedContent, {
-            md5Checksum: r.md5Checksum,
-            modifiedTime: r.modifiedTime,
-          });
-        }
+        const results = pushData.results as Array<{ fileId: string; md5Checksum: string; modifiedTime: string }>;
+        const sentContent = new Map(filesToPush.map(file => [file.fileId, file.content]));
+        await applyPushBatch(results.flatMap(result => {
+          pushedResultIds.add(result.fileId);
+          const content = sentContent.get(result.fileId);
+          return content === undefined ? [] : [{ fileId: result.fileId, content, metadata: result }];
+        }), pendingDeletions.filter(entry => !failedDeletionIds.has(entry.fileId)));
 
         // Merge only the pushed files' entries into localSyncMeta. The
         // returned remoteMeta may contain concurrent changes from other
         // devices (the server re-reads the latest meta before writing);
         // copying it wholesale would mark those files as synced without
         // their content ever being pulled, hiding the updates forever.
-        if (pushData.remoteMeta) {
-          const returnedMeta = pushData.remoteMeta as SyncMeta;
+        // A compact no-op response reuses the complete preflight snapshot.
+        const returnedMeta = (pushData.remoteMeta as SyncMeta | null) ?? remoteMeta;
+        if (returnedMeta) {
           await patchLocalSyncMeta((meta) => {
-            for (const result of pushData.results as Array<{ fileId: string; md5Checksum: string; modifiedTime: string }>) {
+            for (const result of results) {
               const entry = returnedMeta.files[result.fileId];
               // A reconciled response can include a newer concurrent write.
               // Only the uploaded revision is a valid local baseline.
@@ -550,11 +484,8 @@ export function useSync() {
       }
 
       // Clear edit history for reverted files (content matches synced state, no actual diff)
-      for (const fileId of revertedIds) {
-        await deleteEditHistoryEntry(fileId);
-      }
-      const remainingModified = await getLocallyModifiedFileIds();
-      const remainingDeletions = await getPendingDeletions();
+      await applyPushBatch(reverted);
+      const [remainingModified, remainingDeletions] = await Promise.all([getLocallyModifiedFileIds(), getPendingDeletions()]);
       setLocalModifiedCount(remainingModified.size + remainingDeletions.length);
       window.dispatchEvent(new Event("sync-complete"));
 
@@ -584,17 +515,18 @@ export function useSync() {
       await awaitPendingCacheSaves();
       // 1. Get fresh remoteMeta from server (always fetch to avoid stale cache)
       let remoteMeta: SyncMeta | null = null;
-      const res = await fetch("/api/sync");
+      const res = await fetch("/api/sync?view=meta");
       if (!res.ok) throw new Error("Failed to fetch remote meta");
       const data = await res.json();
       remoteMeta = data.remoteMeta as SyncMeta | null;
 
       // 2. Get local state
-      const localMeta = (await getLocalSyncMeta()) ?? null;
-      const modifiedIds = await getLocallyModifiedFileIds();
+      const [localMeta, modifiedIds, pending] = await Promise.all([
+        getLocalSyncMeta(), getLocallyModifiedFileIds(), getPendingDeletions(),
+      ]);
 
       // 3. Compute diff client-side
-      const diff = computeSyncDiff(localMeta, remoteMeta, modifiedIds);
+      const diff = computeSyncDiff(localMeta ?? null, remoteMeta, modifiedIds);
 
       // 4. Handle conflicts (including edit-delete conflicts)
       const editDeleteConflictInfos: ConflictInfo[] = [];
@@ -607,13 +539,13 @@ export function useSync() {
             fileName: cached?.fileName || fid,
             localChecksum: localFiles[fid]?.md5Checksum ?? "",
             remoteChecksum: "",
-            localModifiedTime: await localEditTime(fid),
+            localModifiedTime: "",
             remoteModifiedTime: "",
             isEditDelete: true,
           });
         }
       }
-      const allConflicts = [...diff.conflicts, ...editDeleteConflictInfos];
+      const allConflicts: ConflictInfo[] = [...diff.conflicts, ...editDeleteConflictInfos];
       for (const conflict of allConflicts) {
         conflict.localModifiedTime = await localEditTime(conflict.fileId);
       }
@@ -647,11 +579,6 @@ export function useSync() {
         removedMetaIds.push(fid);
         if (newId) resurrectedAny = true;
       }
-      for (const fid of localOnlyReal) {
-        await deleteCachedFile(fid);
-        await deleteEditHistoryEntry(fid);
-        removedMetaIds.push(fid);
-      }
       if (removedMetaIds.length > 0) {
         // Delta against the stored meta (not the snapshot read above) so
         // entries written concurrently by migration/file creation survive.
@@ -676,6 +603,7 @@ export function useSync() {
       // while localMeta was stale). Their localMeta entry is still updated
       // below so they stop appearing as pending remote changes.
       const metadataOnlyIds = new Set<string>();
+      const checksums = await readSyncFiles(diff.toPull.filter(id => !ignoredIds?.has(id)), file => file.md5Checksum);
       for (const id of diff.toPull) {
         const name = remoteFiles[id]?.name;
         // Workspace-native files (Docs/Sheets/Slides) have no downloadable
@@ -685,8 +613,8 @@ export function useSync() {
           metadataOnlyIds.add(id);
           continue;
         }
-        const cached = await getCachedFile(id);
-        if (cached?.md5Checksum && cached.md5Checksum === remoteFiles[id]?.md5Checksum) {
+        const checksum = checksums.get(id);
+        if (checksum && checksum === remoteFiles[id]?.md5Checksum) {
           metadataOnlyIds.add(id);
         }
       }
@@ -698,9 +626,7 @@ export function useSync() {
       );
       const filesToPull = allFilesToPull.filter(id => !ignoredModifiedIds.has(id));
 
-      // LocalSyncMeta entries to upsert once the pull has been applied.
-      const upsertEntries: LocalSyncMeta["files"] = {};
-
+      const changes: PullChange[] = localOnlyReal.map(fileId => ({ fileId, action: "remove" }));
       if (filesToPull.length > 0) {
         const isMobile = window.matchMedia("(max-width: 768px)").matches;
 
@@ -722,36 +648,16 @@ export function useSync() {
           if (remoteFiles[id]?.name) fileNames[id] = remoteFiles[id].name;
         }
 
-        // Track metadata-only entries (new remote files, mobile binary, large
-        // files, already-current/excluded files) in localSyncMeta
-        for (const id of filesToPull) {
-          const rm = remoteFiles[id];
-          const isNewRemote = remoteOnlySet.has(id);
-          const skippedMobile = isMobile && shouldTreatAsBinaryFile(rm?.name, rm?.mimeType);
-          const skippedLarge = isLargeFile(rm?.size);
-          if (!(isNewRemote || skippedMobile || skippedLarge || metadataOnlyIds.has(id))) continue;
-          upsertEntries[id] = {
-            md5Checksum: rm?.md5Checksum ?? "",
-            modifiedTime: rm?.modifiedTime ?? "",
-            name: rm?.name,
-            size: rm?.size,
-          };
-          if (isNewRemote) continue;
-          const cached = await getCachedFile(id);
-          if (!cached) continue;
-          if (metadataOnlyIds.has(id)) {
-            // Content is already current; a remote rename still has to reach
-            // the cache record, which push/badge code reads the name from.
-            if (rm?.name && cached.fileName !== rm.name) {
-              await setCachedFile({ ...cached, fileName: rm.name });
-            }
-          } else {
-            // Download skipped (binary on mobile / over the size limit) but a
-            // stale copy is cached. Reads trust the cache unconditionally, so
-            // the old bytes would be served forever; drop them and let the
-            // file lazy-fetch on next open — the same rule Full Pull applies.
-            await deleteCachedFile(id);
-          }
+        const downloading = new Set(filesToDownload);
+        for (const fileId of filesToPull) {
+          if (downloading.has(fileId)) continue;
+          const { name, md5Checksum, modifiedTime, size } = remoteFiles[fileId];
+          // New files load lazily. Keep matching content on rename, but
+          // evict stale bytes for downloads skipped due to mobile/size limits.
+          changes.push({
+            fileId, entry: { name, md5Checksum, modifiedTime, size },
+            action: remoteOnlySet.has(fileId) ? "register" : metadataOnlyIds.has(fileId) ? "rename" : "evict",
+          });
         }
 
         if (filesToDownload.length > 0) {
@@ -763,57 +669,36 @@ export function useSync() {
           if (!pullRes.ok) throw new Error("Failed to pull changes");
           const pullData = await pullRes.json();
 
-          // 7. Update IndexedDB with content + metadata from remoteMeta.
-          // A file edited locally while the download was in flight must not be
-          // overwritten: leave its baseline untouched and surface a conflict.
-          const modifiedDuringPull = await getLocallyModifiedFileIds();
           for (const file of pullData.files as Array<{ fileId: string; content: string; encoding?: "base64" }>) {
-            const rm = remoteFiles[file.fileId];
-            if (modifiedDuringPull.has(file.fileId) && !modifiedIds.has(file.fileId)) {
-              const local = localMeta?.files[file.fileId];
-              allConflicts.push({
-                fileId: file.fileId,
-                fileName: rm?.name ?? file.fileId,
-                localChecksum: local?.md5Checksum ?? "",
-                remoteChecksum: rm?.md5Checksum ?? "",
-                localModifiedTime: await localEditTime(file.fileId),
-                remoteModifiedTime: rm?.modifiedTime ?? "",
-              });
-              continue;
-            }
-            if (!file.encoding) await addCommitBoundary(file.fileId);
-            await setCachedFile({
-              fileId: file.fileId,
-              content: file.content,
-              md5Checksum: rm?.md5Checksum ?? "",
-              modifiedTime: rm?.modifiedTime ?? "",
-              cachedAt: Date.now(),
-              fileName: rm?.name,
-              ...(file.encoding ? { encoding: file.encoding } : {}),
+            if (!downloading.delete(file.fileId)) throw new Error("Unexpected file in Pull response");
+            const { name, md5Checksum, modifiedTime, size } = remoteFiles[file.fileId];
+            changes.push({
+              action: "replace", fileId: file.fileId, entry: { name, md5Checksum, modifiedTime, size },
+              file: { ...file, md5Checksum, modifiedTime, fileName: name, cachedAt: Date.now() },
             });
-            upsertEntries[file.fileId] = {
-              md5Checksum: rm?.md5Checksum ?? "",
-              modifiedTime: rm?.modifiedTime ?? "",
-              name: rm?.name,
-              size: rm?.size,
-            };
           }
+          if (downloading.size) throw new Error("Incomplete Pull response");
         }
+      }
 
-        // 8. Save localMeta only for applied pulls. Ignored entries deliberately
-        // retain their old checksum/name and therefore remain pending.
-        // Pulling a newer remote version explicitly cancels a queued deletion
-        // for that file; the remote copy becomes authoritative again.
-        await Promise.all(filesToPull.map((id) => deletePendingDeletion(id)));
-        await patchLocalSyncMeta((meta) => {
-          for (const [id, entry] of Object.entries(upsertEntries)) meta.files[id] = entry;
-          return true;
-        }, { createIfMissing: true });
+      // 7. Apply bytes, renames, evictions and baseline changes together.
+      // An edit made while downloading must become a conflict, even on deletion.
+      await awaitPendingCacheSaves();
+      const committed = await commitIncrementalPull(changes, pending);
+      for (const fileId of committed.conflicts) {
+        const local = localMetaFiles[fileId];
+        const remote = remoteFiles[fileId];
+        allConflicts.push({
+          fileId, fileName: remote?.name ?? local?.name ?? fileId,
+          localChecksum: local?.md5Checksum ?? "", remoteChecksum: remote?.md5Checksum ?? "",
+          localModifiedTime: await localEditTime(fileId), remoteModifiedTime: remote?.modifiedTime ?? "",
+          isEditDelete: !remote,
+        });
       }
 
       if (remoteMeta) await updateCachedRemoteMetaFromSyncMeta(remoteMeta);
 
-      // 9. Dispatch events and update counts
+      // 8. Dispatch events and update counts
       if (resurrectedAny) {
         // Re-render the tree with the `new:` entries, then upload them to
         // Drive as new files.
@@ -823,14 +708,14 @@ export function useSync() {
       if (allFilesToPull.length > 0 || localOnlyReal.length > 0 || resurrectedAny) {
         setLastSyncTime(new Date().toISOString());
         window.dispatchEvent(new Event("sync-complete"));
-        if (filesToPull.length > 0) {
-          window.dispatchEvent(new CustomEvent("files-pulled", { detail: { fileIds: filesToPull } }));
+        if (committed.applied.length > 0) {
+          window.dispatchEvent(new CustomEvent("files-pulled", { detail: { fileIds: committed.applied } }));
         }
       }
       const remainingModified = await getLocallyModifiedFileIds();
       setLocalModifiedCount(remainingModified.size);
 
-      // 10. Handle conflicts after downloading non-conflict files
+      // 9. Handle conflicts after downloading non-conflict files
       if (allConflicts.length > 0) {
         setConflicts(allConflicts);
         setSyncStatus("conflict");
@@ -888,7 +773,7 @@ export function useSync() {
     if (syncLockRef.current) throw new Error("Sync already in progress");
     // Pending new files have no stable Drive identity yet.
     if (fileId.startsWith("new:")) throw new Error("This file has not been created on Drive yet");
-    const res = await fetch("/api/sync");
+    const res = await fetch("/api/sync?view=meta");
     if (!res.ok) throw new Error("Failed to check Drive state");
     const data = await res.json();
     if (!data.remoteMeta?.files) throw new Error("Invalid Drive state");

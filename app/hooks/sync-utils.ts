@@ -1,6 +1,7 @@
 import {
   deleteCachedFile,
   getCachedFile,
+  readSyncFiles,
   getCachedRemoteMeta,
   setCachedFile,
   setCachedRemoteMeta,
@@ -8,7 +9,7 @@ import {
   deletePendingDeletion,
   type LocalSyncMeta,
 } from "~/services/indexeddb-cache";
-import { hasNetContentChange } from "~/services/edit-history-local";
+import { originalFromSnapshot } from "~/services/edit-history-local";
 import { isSyncExcludedPath } from "~/services/sync-client-utils";
 import { type SyncDiff, type SyncMeta } from "~/services/sync-diff";
 import { findPendingDeletionsChangedOnRemote } from "~/services/sync-push-guard";
@@ -88,11 +89,15 @@ export async function filterActionablePull(
     return name ? isSyncExcludedPath(name) : false;
   };
 
+  const checksums = await readSyncFiles(
+    [...diff.toPull, ...diff.localOnly].filter(id => !isExcluded(id)),
+    file => file.md5Checksum,
+  );
   const toPull: string[] = [];
   for (const id of diff.toPull) {
     if (isExcluded(id)) continue;
-    const cached = await getCachedFile(id);
-    if (cached?.md5Checksum && cached.md5Checksum === remoteFiles[id]?.md5Checksum) continue;
+    const checksum = checksums.get(id);
+    if (checksum && checksum === remoteFiles[id]?.md5Checksum) continue;
     toPull.push(id);
   }
 
@@ -103,9 +108,7 @@ export async function filterActionablePull(
     const name = remoteFiles[id]?.name || localFiles[id]?.name;
     if (!name || isSyncExcludedPath(name)) continue;
     // Skip locally-deleted files with no cached content (stale metadata)
-    const cached = await getCachedFile(id);
-    if (!cached) continue;
-    deletedOnRemote.push(id);
+    if (checksums.has(id)) deletedOnRemote.push(id);
   }
 
   return {
@@ -134,14 +137,13 @@ export async function collectPushCandidates(
   remoteFiles: Record<string, { name?: string }> = {},
 ): Promise<Array<{ id: string; name: string; type: "new" | "modified" }>> {
   const files: Array<{ id: string; name: string; type: "new" | "modified" }> = [];
-  for (const id of modifiedIds) {
-    const cached = await getCachedFile(id);
-    if (!cached) continue;
-    const name = cached.fileName || remoteFiles[id]?.name || id;
-    if (isSyncExcludedPath(name)) continue;
-
-    if (cached.encoding !== "base64" && !(await hasNetContentChange(id))) continue;
-    files.push({ id, name, type: id.startsWith("new:") ? "new" : "modified" });
+  const candidates = await readSyncFiles(modifiedIds, (cached, history) => {
+    const name = cached.fileName || remoteFiles[cached.fileId]?.name || cached.fileId;
+    if (isSyncExcludedPath(name) || originalFromSnapshot(cached, history) === cached.content) return null;
+    return name;
+  }, true);
+  for (const [id, name] of candidates) {
+    if (name !== null) files.push({ id, name, type: id.startsWith("new:") ? "new" : "modified" });
   }
   files.sort((a, b) => a.name.localeCompare(b.name));
   return files;

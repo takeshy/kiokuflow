@@ -29,7 +29,7 @@
     "diff": "^8.0.3",
     "esbuild": "^0.27.5",
     "fflate": "^0.8.3",
-    "kiokuflow-sync-core": "github:takeshy/kiokuflow-sync-core#173caa7a3508be883579f5fabdf8b7c2cbc7f9a8",
+    "kiokuflow-sync-core": "github:takeshy/kiokuflow-sync-core#66a549aa2b82370a478070efd18b487518a5703e",
     "googleapis": "^171.3.0",
     "isbot": "^5.1.31",
     "isolated-vm": "^6.1.2",
@@ -86,6 +86,6 @@
     "isolated-vm@6.1.2": true,
     "protobufjs@7.6.3": true,
     "esbuild@0.27.5": true,
-    "github:takeshy/kiokuflow-sync-core#173caa7a3508be883579f5fabdf8b7c2cbc7f9a8": true
+    "github:takeshy/kiokuflow-sync-core#66a549aa2b82370a478070efd18b487518a5703e": true
   }
 }

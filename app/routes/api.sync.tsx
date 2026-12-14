@@ -26,6 +26,7 @@ import {
 } from "~/services/sync-client-utils";
 import {
   readRemoteSyncMeta,
+  readRemoteSyncMetaWithFile,
   readReconciledRemoteSyncMeta,
   readReconciledRemoteSyncMetaWithFile,
   writeVerifiedSyncMeta,
@@ -36,6 +37,7 @@ import {
 } from "~/services/sync-meta.server";
 import { SETTINGS_FILE_NAME, ENCRYPTED_AUTH_FILE_NAME } from "~/services/sync-diff";
 import { parallelProcess, parallelProcessSettled } from "~/utils/parallel";
+import { readPushTargets } from "~/services/sync-push-targets.server";
 import { savePushHistory } from "~/services/sync-push-history.server";
 import { handleRagAction } from "~/services/sync-rag.server";
 import { createLogContext, emitLog } from "~/services/logger.server";
@@ -67,6 +69,9 @@ export async function loader({ request }: Route.LoaderArgs) {
 
   logCtx.details = { fileCount: Object.keys(remoteMeta.files).length };
   emitLog(logCtx, 200);
+  if (new URL(request.url).searchParams.get("view") === "meta") {
+    return jsonWithCookie({ remoteMeta, syncMetaFileId, compactPush: true });
+  }
   return jsonWithCookie({
     remoteMeta,
     syncMetaFileId,
@@ -80,7 +85,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   });
 }
 
-// POST: pullDirect / resolve / resolveBatch / pushFiles / fullPull / clearConflicts / detectUntracked / deleteUntracked / restoreUntracked
+// POST: pullDirect / resolve / resolveBatch / pushFiles / pushFilesCompact / fullPull / clearConflicts / detectUntracked / deleteUntracked / restoreUntracked
 export async function action({ request }: Route.ActionArgs) {
   const tokens = await requireAuth(request);
   const { tokens: validTokens, setCookieHeader } = await getValidTokens(request, tokens);
@@ -102,7 +107,7 @@ export async function action({ request }: Route.ActionArgs) {
     "pullDirect", "resolve", "resolveBatch", "resolveHistory", "fullPull",
     "clearConflicts", "detectUntracked", "deleteUntracked", "restoreUntracked",
     "listTrash", "restoreTrash", "listConflicts", "restoreConflict",
-    "pushFiles", "rebuildTree", "migrateRootFolder",
+    "pushFiles", "pushFilesCompact", "rebuildTree", "migrateRootFolder",
     "ragRegister", "ragSave", "ragDeleteDoc", "ragRetryPending",
     "permanentDelete",
   ]);
@@ -127,15 +132,18 @@ export async function action({ request }: Route.ActionArgs) {
       // (or meta written before that fix) can still reference one, so skip
       // defensively here as well.
       const fileIds = requestedFileIds.filter((id) => !isGoogleWorkspaceMimeType(mimeTypes[id]));
+      // Keep binary batches bounded because base64 buffers are held until response.
+      const binary = (id: string) => shouldTreatAsBinaryFile(fileNames[id], mimeTypes[id]);
+      const concurrency = fileIds.some(binary) ? 5 : 8;
       const files = await parallelProcess(fileIds, async (fileId) => {
-        if (shouldTreatAsBinaryFile(fileNames[fileId], mimeTypes[fileId])) {
+        if (binary(fileId)) {
           const content = await readFileBase64(validTokens.accessToken, fileId);
           return { fileId, content, encoding: "base64" as const };
         }
         const content = await readFile(validTokens.accessToken, fileId);
         return { fileId, content };
-      }, 5);
-      logCtx.details = { fileCount: fileIds.length };
+      }, concurrency);
+      logCtx.details = { fileCount: fileIds.length, concurrency };
       return logAndReturn({ files });
     }
 
@@ -489,6 +497,7 @@ export async function action({ request }: Route.ActionArgs) {
       }
     }
 
+    case "pushFilesCompact":
     case "pushFiles": {
       const files = body.files as Array<{
         fileId: string;
@@ -508,17 +517,26 @@ export async function action({ request }: Route.ActionArgs) {
       const isNotFoundError = (err: unknown) =>
         err instanceof Error && /\b404\b/.test(err.message);
 
-      // Full Push overwrites cached files, but must retain remote-only/uncached
-      // entries in the registry so they do not disappear from the file tree.
+      // Older tabs send remoteMeta. A compact preflight contains only the
+      // targeted entries and must never be used as a complete registry.
+      const compact = actionType === "pushFilesCompact";
+      if (!compact && body.expectedFiles !== undefined) {
+        return logAndReturn({ error: "Compact snapshots require pushFilesCompact" }, { status: 400 });
+      }
+      if (compact && (forceRecreate || !body.expectedFiles || typeof body.expectedFiles !== "object"
+        || Array.isArray(body.expectedFiles))) {
+        return logAndReturn({ error: "Invalid compact Push snapshot" }, { status: 400 });
+      }
+      const expectedFiles = compact ? body.expectedFiles as SyncMeta["files"] : undefined;
       const clientRemoteMeta = body.remoteMeta as SyncMeta | undefined;
-      let pushRemoteMeta: SyncMeta = clientRemoteMeta
-        ?? (await readRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId))
-        ?? { lastUpdatedAt: new Date().toISOString(), files: {} as SyncMeta["files"] };
-
-      // One root listing is shared by normal Push conflict checks and Full Push
-      // stale-ID checks. The query itself guarantees parents=root and
-      // trashed=false, avoiding one getFileMetadata request per uploaded file.
-      const currentRootFiles = await listUserFiles(validTokens.accessToken, validTokens.rootFolderId);
+      const snapshot = expectedFiles ?? clientRemoteMeta?.files;
+      let pushRemoteMeta = expectedFiles ? null : clientRemoteMeta
+        ?? (await readRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId));
+      const previous = snapshot ?? pushRemoteMeta?.files ?? {};
+      const currentRootFiles = await readPushTargets(
+        validTokens.accessToken, validTokens.rootFolderId,
+        [...files.map(f => f.fileId), ...deleteFileIds], forceRecreate,
+      );
       const currentRootFilesById = new Map(currentRootFiles.map((file) => [file.id, file]));
       const userRootFiles = currentRootFiles.filter((file) =>
         file.name !== SYNC_META_FILE_NAME
@@ -538,11 +556,11 @@ export async function action({ request }: Route.ActionArgs) {
       }
 
       // Start queued trash moves immediately and let them overlap file uploads.
-      // The same root listing used by upload guards protects deletions against
+      // The same live checks used by upload guards protect deletions against
       // a remote edit that landed after the client's preflight snapshot.
       const deletedFileNameById = new Map(
         deleteFileIds
-          .map((id) => [id, pushRemoteMeta.files[id]?.name] as const)
+          .map((id) => [id, previous[id]?.name] as const)
           .filter((entry): entry is readonly [string, string] => Boolean(entry[1])),
       );
       const deletionPromise = (async () => {
@@ -553,9 +571,9 @@ export async function action({ request }: Route.ActionArgs) {
           "trash",
         );
         const results = await parallelProcess(deleteFileIds, async (id) => {
-          const expected = clientRemoteMeta?.files[id];
+          const expected = snapshot?.[id];
           const current = currentRootFilesById.get(id);
-          if (expected && current && remoteChangedSincePushSnapshot(expected, current)) {
+          if (current && ((expectedFiles && !expected) || remoteChangedSincePushSnapshot(expected, current))) {
             return { id, ok: false };
           }
           if (!current) return { id, ok: true };
@@ -588,7 +606,8 @@ export async function action({ request }: Route.ActionArgs) {
         // snapshot immediately before uploading and leave the file dirty when
         // it changed. Full Push is explicitly authoritative and bypasses this.
         if (!forceRecreate) {
-          const expected = clientRemoteMeta?.files[fileId];
+          const expected = snapshot?.[fileId];
+          if (expectedFiles && !expected) return { ok: false as const, fileId, reason: "remote-changed" as const };
           if (expected) {
             const current = currentRootFilesById.get(fileId);
             if (!current) {
@@ -682,7 +701,7 @@ export async function action({ request }: Route.ActionArgs) {
         // Skip upload if content is identical to remote
         // When forceRecreate, always upload so meta gets rebuilt with valid md5/modifiedTime
         if (!forceRecreate && oldContent !== null && oldContent === content) {
-          const existingMeta = pushRemoteMeta.files[fileId];
+          const existingMeta = previous[fileId];
           return {
             ok: true as const,
             uploaded: false,
@@ -699,7 +718,7 @@ export async function action({ request }: Route.ActionArgs) {
           };
         }
 
-        const existingMeta = pushRemoteMeta.files[fileId];
+        const existingMeta = previous[fileId];
         // Prefer the extension for known text formats. This also repairs old
         // dashboard/base entries that were recorded as octet-stream.
         const mimeType = fileName && isTextFileName(fileName)
@@ -806,53 +825,32 @@ export async function action({ request }: Route.ActionArgs) {
       const successful = pushResults.filter((r) => r.ok) as PushSuccess[];
       const skippedFileIds = pushResults.filter((r) => !r.ok).map((r) => r.fileId);
       const actuallyUploaded = successful.filter((r) => r.uploaded);
-      for (const id of deletionResults.deleted) delete pushRemoteMeta.files[id];
-
-      // Update meta entries only for files that were actually uploaded
-      // For recreated files, use the newFileId as the meta key
-      for (const r of actuallyUploaded) {
-        const metaFileId = r.newFileId ?? r.fileId;
-        if (r.newFileId) delete pushRemoteMeta.files[r.fileId];
-        const existing = pushRemoteMeta.files[metaFileId];
-        pushRemoteMeta.files[metaFileId] = {
-          ...existing,
-          name: r.name || existing?.name || "",
-          mimeType: r.mimeType || existing?.mimeType || "",
-          md5Checksum: r.md5Checksum,
-          modifiedTime: r.modifiedTime,
-          size: r.size ?? existing?.size,
-        };
-      }
-
       if (actuallyUploaded.length > 0 || deletionResults.deleted.length > 0) {
-        // Re-read latest _sync-meta.json to merge entries added by concurrent operations
-        // (e.g. usePendingFileMigration creating files while push was in progress)
-        const latestMeta = await readRemoteSyncMeta(validTokens.accessToken, validTokens.rootFolderId);
-        if (latestMeta) {
-          // Merge only files updated by this push. Re-applying the entire client
-          // snapshot would resurrect stale entries after concurrent deletes/edits.
-          for (const r of actuallyUploaded) {
-            const metaFileId = r.newFileId ?? r.fileId;
-            if (r.newFileId) delete latestMeta.files[r.fileId];
-            const existing = latestMeta.files[metaFileId];
-            latestMeta.files[metaFileId] = {
-              ...existing,
-              name: r.name || existing?.name || "",
-              mimeType: r.mimeType || existing?.mimeType || "",
-              md5Checksum: r.md5Checksum,
-              modifiedTime: r.modifiedTime,
-              size: r.size ?? existing?.size,
-            };
-          }
-          for (const id of deletionResults.deleted) delete latestMeta.files[id];
-          latestMeta.lastUpdatedAt = new Date().toISOString();
-          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, latestMeta);
-          // Return merged meta so client has the complete picture
-          pushRemoteMeta = latestMeta;
-        } else {
-          pushRemoteMeta.lastUpdatedAt = new Date().toISOString();
-          await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, pushRemoteMeta);
+        // Merge only this push into a fresh registry. Reuse its server-resolved
+        // ID for the write, then read back and verify the complete snapshot.
+        const { meta: latest, fileId } = await readRemoteSyncMetaWithFile(
+          validTokens.accessToken, validTokens.rootFolderId,
+        );
+        const merged = latest ?? (await readReconciledRemoteSyncMeta(
+          validTokens.accessToken, validTokens.rootFolderId,
+        ));
+        for (const r of actuallyUploaded) {
+          const id = r.newFileId ?? r.fileId;
+          if (r.newFileId) delete merged.files[r.fileId];
+          const existing = merged.files[id];
+          merged.files[id] = {
+            ...existing,
+            name: r.name || existing?.name || "",
+            mimeType: r.mimeType || existing?.mimeType || "",
+            md5Checksum: r.md5Checksum,
+            modifiedTime: r.modifiedTime,
+            size: r.size ?? existing?.size,
+          };
         }
+        for (const id of deletionResults.deleted) delete merged.files[id];
+        merged.lastUpdatedAt = new Date().toISOString();
+        await writeVerifiedSyncMeta(validTokens.accessToken, validTokens.rootFolderId, merged, latest ? fileId : null);
+        pushRemoteMeta = merged;
       }
 
       // A pre-upload conflict leaves the file untouched. Return a fresh meta

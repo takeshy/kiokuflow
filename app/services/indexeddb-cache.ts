@@ -40,6 +40,21 @@ function onMount(): boolean {
 export const getCachedFile: typeof drive.getCachedFile = (fileId) =>
   onMount() ? mount.getCachedFile(fileId) : drive.getCachedFile(fileId);
 
+// The tree also requests push candidates when a project is selected.
+// Its records live in a separate mount-keyed database.
+export async function readSyncFiles<T>(
+  ids: Iterable<string>, select: (file: drive.CachedFile, history?: drive.CachedEditHistoryEntry) => T,
+  includeHistory = false,
+): Promise<Map<string, T>> {
+  if (!onMount()) return drive.readSyncFiles(ids, select, includeHistory);
+  const results = new Map<string, T>();
+  for (const id of ids) {
+    const file = await mount.getCachedFile(id);
+    if (file) results.set(id, select(file, includeHistory ? await mount.getEditHistoryForFile(id) : undefined));
+  }
+  return results;
+}
+
 export const setCachedFile: typeof drive.setCachedFile = (file) =>
   onMount() ? mount.setCachedFile(file) : drive.setCachedFile(file);
 

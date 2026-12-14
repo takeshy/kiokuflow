@@ -23,6 +23,7 @@ import {
   deleteEditHistoryEntry,
   getCachedFile,
   type CachedEditHistoryEntry,
+  type CachedFile,
 } from "./indexeddb-cache";
 import {
   appendRestoreDiff,
@@ -117,25 +118,15 @@ export async function restoreToHistoryEntry(
   return restoredContent;
 }
 
-/**
- * Check if a file has actual content changes compared to its original synced state.
- * Reconstructs the original content by reverse-applying all editHistory diffs.
- * Returns false if content has been reverted to original (no net change).
- */
-export async function hasNetContentChange(fileId: string): Promise<boolean> {
-  const original = await getOriginalContentForPush(fileId);
-  const cached = await getCachedFile(fileId);
-  if (!cached) return false;
-  if (original === null) return true; // Can't reconstruct → assume changed
-  return original !== cached.content;
-}
-
-/** Reconstruct the last synced text for server-side history generation. */
 export async function getOriginalContentForPush(fileId: string): Promise<string | null> {
   const cached = await getCachedFile(fileId);
   if (!cached || cached.encoding === "base64") return null;
-  const editHistory = await getEditHistoryForFile(fileId);
-  if (!editHistory) return null;
+  return originalFromSnapshot(cached, await getEditHistoryForFile(fileId));
+}
+
+/** Reconstruct once from the same snapshot that will be uploaded. */
+export function originalFromSnapshot(cached: CachedFile, editHistory?: CachedEditHistoryEntry): string | null {
+  if (!editHistory || cached.encoding === "base64") return null;
   const meaningfulDiffs = editHistory.diffs.filter((entry) => entry.diff !== "");
   if (meaningfulDiffs.length === 0) return cached.content;
   const diffs: DiffWithOrigin[] = [...meaningfulDiffs]
@@ -144,14 +135,9 @@ export async function getOriginalContentForPush(fileId: string): Promise<string 
   return reconstructContent(cached.content, diffs);
 }
 
-export async function getPushHistoryDiff(fileId: string): Promise<{
-  diff: string;
-  stats: { additions: number; deletions: number };
-} | null> {
-  const cached = await getCachedFile(fileId);
-  if (!cached || cached.encoding === "base64") return null;
-  const original = await getOriginalContentForPush(fileId);
-  if (original === null) return null;
-  const result = createDiffStr(original, cached.content, 3);
-  return result.diff ? result : null;
+export function preparePushContent(cached: CachedFile, history?: CachedEditHistoryEntry) {
+  const original = originalFromSnapshot(cached, history);
+  if (original === cached.content) return { reverted: true } as const;
+  const patch = original === null ? null : createDiffStr(original, cached.content, 3);
+  return { reverted: false, historyDiff: patch?.diff ? patch : undefined } as const;
 }

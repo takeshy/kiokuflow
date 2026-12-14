@@ -103,8 +103,8 @@ Uploads locally-changed files to remote.
 ```
 1. PRE-CHECK: Diff check before writing anything
    ├─ Read LocalSyncMeta from IndexedDB (may be null on first sync)
-   ├─ GET /api/sync → { remoteMeta, syncMetaFileId }
-   │   └─ Server: find + read _sync-meta.json, return meta and its file ID
+   ├─ GET /api/sync?view=meta → { remoteMeta, syncMetaFileId, compactPush }
+   │   └─ Read _sync-meta.json and list the root concurrently. Confirm drift before repairing the registry.
    ├─ Compute diff client-side (localMeta vs remoteMeta + locallyModifiedFileIds)
    └─ Remote has blocking changes (conflicts, edit-delete conflicts, toPull, or remote-deleted entries still cached locally) → error "Pull first".
        The check applies the same filters as the Pull badge (`filterActionablePull`): sync-excluded paths, files whose cached content already
@@ -113,15 +113,15 @@ Uploads locally-changed files to remote.
 2. COMBINED MUTATION: Apply queued deletions and file updates via one API call
    ├─ Get modified file IDs from IndexedDB editHistory (tracked and new/untracked files alike; `new:` placeholders excluded)
    ├─ Filter out system files and excluded paths (history/, plugins/, etc.)
-   ├─ Include binary files (base64-encoded) with encoding flag (skip hasNetContentChange)
-   ├─ Filter out reverted text files (hasNetContentChange = false)
-   ├─ Read all modified file contents from IndexedDB cache
-   ├─ Reconstruct each text file's last-synced content from local edit-history diffs
+   ├─ Read modified files and edit histories together in one IndexedDB transaction
+   ├─ Include binary files with the base64 encoding flag
+   ├─ Reconstruct each text baseline once and skip files reverted to that baseline
    │   └─ Send only the resulting compact `historyDiff`, avoiding both a Drive read and a duplicate full-content upload
    ├─ Include persistent deletion reservations as `deleteFileIds`
-   ├─ POST /api/sync { action: "pushFiles", files, deleteFileIds, remoteMeta }
+   ├─ POST /api/sync { action: "pushFilesCompact", files, deleteFileIds, expectedFiles }
    │   └─ Server:
-   │       ├─ Use client-provided remoteMeta (skip re-reading _sync-meta.json)
+   │       ├─ Check targeted entries. A server rollback rejects this action without retrying the write.
+   │       ├─ Revalidate up to five unique IDs in parallel. Larger batches and Full Push use a root listing.
    │       ├─ Address ordinary updates/deletions by file ID; duplicate Drive names do not block Push
    │       │   └─ Full Push rejects duplicate paths only when a missing ID needs an ambiguous name-based replacement
    │       ├─ Move reserved deletions to trash while uploads run
@@ -129,7 +129,7 @@ Uploads locally-changed files to remote.
    │       │   ├─ Use the client-supplied diff for edit history (Drive-read fallback only when unavailable)
    │       │   ├─ Skip upload if content is identical to remote (optimization)
    │       │   └─ Update file on Drive
-   │       ├─ Re-read the latest _sync-meta.json, merge only this push's entries, write once
+   │       ├─ Re-read the latest _sync-meta.json, merge only this push's entries, reuse its ID and verify the write
    │       ├─ Save remote edit history in background (best-effort)
    │       └─ Return results + updated remoteMeta
    ├─ Update IndexedDB cache with new md5/modifiedTime
@@ -137,6 +137,7 @@ Uploads locally-changed files to remote.
        (concurrent changes from other devices stay pending and surface on the next Pull)
 
 3. CLEANUP
+   ├─ Remove a deletion reservation and its local baseline together only if queuedAt still matches
    ├─ Clear IndexedDB editHistory for pushed files only
    ├─ Clear IndexedDB editHistory for reverted files (no net change)
    ├─ Update localModifiedCount
@@ -177,9 +178,9 @@ Downloads remotely-changed files to local cache. Brand-new remote files are regi
 3. **Clean up `localOnly` files** — files tracked in local sync meta but deleted on remote (moved to trash on another device) are removed from IndexedDB cache, edit history, and local sync meta. Entries that exist only in editHistory (new local files awaiting push) and `new:` placeholders are left untouched.
 4. **Combine** `toPull` + `remoteOnly` arrays
 5. **Skip download for entries that need no content**: `remoteOnly` (new remote files), binary files on mobile, files larger than 20 MB (`LARGE_FILE_CACHE_THRESHOLD`), sync-excluded paths, and files whose cached content already matches the remote checksum (lazy-fetched while local meta was stale). Their metadata is still written to local sync meta so the tree displays them and they stop counting as pending. When a binary-on-mobile or over-limit file **already has a stale cached copy, that copy is deleted** — reads trust the cache unconditionally, so it would otherwise be served forever; the file lazy-fetches on next open, as after Full Pull. For an already-current file whose remote name changed, the cache record's `fileName` is updated so the push dialog and exclusion checks see the new path.
-6. **Download remaining files** in parallel (max 5 concurrent)
-7. **Update IndexedDB cache** with downloaded files (for text files, `addCommitBoundary` is called before updating to preserve edit history session boundaries)
-8. **Update local sync meta** with new checksums
+6. **Download remaining files** with up to eight concurrent reads for text and five for batches containing binary files.
+7. **Recheck local edits** and queued deletions in the IndexedDB write transaction. Files edited during Pull become conflicts and retain their prior baseline.
+8. **Commit the cache and local sync metadata** together for applied changes.
 9. **Fire "sync-complete" and "files-pulled" events** and update localModifiedCount
 
 ### Decision Tables
@@ -584,6 +585,7 @@ The script refuses uncommitted or unpushed library changes and then runs `npm in
 | `resolveHistory` | POST | Return confirmed file IDs for the specified history job in the active Drive root |
 | `resolve` | POST | Single-file compatibility endpoint for existing tabs |
 | `fullPull` | POST | Download all remote files (skip matching) |
+| `pushFilesCompact` | POST | Incremental Push with targeted `expectedFiles` when preflight advertises `compactPush`. Older servers reject this action. |
 | `pushFiles` | POST | Batch update multiple files on Drive in parallel; accepts the client's `remoteMeta` snapshot to skip a redundant meta read and to revalidate each file against Drive before uploading |
 | `clearConflicts` | POST | Delete all files in conflict folder |
 | `detectUntracked` | POST | Find files on Drive not in sync meta |
