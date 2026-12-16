@@ -29,6 +29,8 @@ import { awaitPendingCacheSaves } from "~/services/cache-save-queue";
 import { awaitPendingMigrations } from "~/services/pending-file-migration";
 import { runSyncStep } from "~/services/sync-step";
 import { ragRegisterInBackground } from "~/services/rag-sync";
+import { createDriveDownloader } from "~/services/drive-download";
+import { cacheDrivePdf, manualCacheRoute, retainLargePdf } from "~/services/pdf-cache";
 import { fullPullCacheRecord, type FullPullFilePayload } from "~/services/full-pull-cache";
 import {
   isSyncExcludedPath,
@@ -834,7 +836,7 @@ export function useSync() {
 
       // Delete cached files that no longer exist on remote,
       // or binary files that should not be cached on mobile
-      const remoteMetaFiles = data.remoteMeta.files as Record<string, { name?: string; mimeType?: string; size?: string }>;
+      const remoteMetaFiles = (data.remoteMeta as SyncMeta).files;
       const remoteFileIds = new Set(Object.keys(remoteMetaFiles));
       const allCachedIds = await getAllCachedFileIds();
       for (const cachedId of allCachedIds) {
@@ -849,7 +851,10 @@ export function useSync() {
         ) {
           await deleteCachedFile(cachedId);
         } else if (isLargeFile(remoteMetaFiles[cachedId]?.size)) {
-          await deleteCachedFile(cachedId);
+          // Only retain read-only PDFs whose actual bytes match the new snapshot.
+          if (!await retainLargePdf(cachedId, remoteMetaFiles[cachedId], isMobile)) {
+            await deleteCachedFile(cachedId);
+          }
         }
       }
 
@@ -900,17 +905,20 @@ export function useSync() {
     const remoteFiles = remote?.files ?? {};
     const isMobile = window.matchMedia("(max-width: 768px)").matches;
 
-    const targets = fileIds.filter((id) => {
-      if (isMobile && shouldTreatAsBinaryFile(remoteFiles[id]?.name, remoteFiles[id]?.mimeType)) return false;
-      if (isLargeFile(remoteFiles[id]?.size)) return false;
-      return true;
-    });
-    if (targets.length === 0) return;
+    const targets: string[] = [];
+    const pdfIds: string[] = [];
+    for (const id of fileIds) {
+      const route = manualCacheRoute(remoteFiles[id], isMobile);
+      if (route === "pdf") pdfIds.push(id);
+      if (route === "batch") targets.push(id);
+    }
+    const total = targets.length + pdfIds.length;
+    if (!total) return;
 
     syncLockRef.current = true;
     setSyncStatus("pulling");
     setError(null);
-    setCachingProgress({ total: targets.length, done: 0 });
+    setCachingProgress({ total, done: 0 });
 
     const CHUNK_SIZE = 200;
     try {
@@ -944,7 +952,13 @@ export function useSync() {
           });
           window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId: file.fileId } }));
         }
-        setCachingProgress({ total: targets.length, done: Math.min(i + chunk.length, targets.length) });
+        setCachingProgress({ total, done: i + chunk.length });
+      }
+      const download = createDriveDownloader();
+      let done = targets.length;
+      for (const id of pdfIds) {
+        await cacheDrivePdf(id, remoteFiles[id].name, await download(id));
+        setCachingProgress({ total, done: ++done });
       }
       setSyncStatus("idle");
     } catch (err) {

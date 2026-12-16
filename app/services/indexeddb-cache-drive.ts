@@ -3,6 +3,7 @@
 // unless the caller is Drive-specific by design.
 // Uses a singleton DB connection for performance.
 
+import { fileToBase64 } from "~/utils/file-bytes";
 import { appendRestoreDiff, createDiffStr } from "~/utils/edit-history-diff";
 import { isEncryptedFile } from "./crypto-core";
 import type { FileSyncMeta } from "./sync-diff";
@@ -32,6 +33,14 @@ export interface CachedFile {
   revision?: string;
   dirty?: boolean;
 }
+
+// Read-only previews share the file key so replacing, renaming or evicting a
+// file also updates its preview. IndexedDB can clone a Blob without loading it.
+export type CachedPdf = Pick<CachedFile, "fileId" | "fileName" | "cachedAt" | "md5Checksum" | "modifiedTime"> & {
+  pdfBlob: Blob;
+};
+type StoredFile = CachedFile | CachedPdf;
+export type SyncFile<WithHistory extends boolean> = CachedFile | (WithHistory extends true ? never : CachedPdf);
 
 export interface LocalSyncMeta {
   id: "current"; // primary key (fixed key, always 1 record)
@@ -278,16 +287,26 @@ function txGetAll<T>(db: IDBDatabase, storeName: string): Promise<T[]> {
 
 // --- files store ---
 
-export async function getCachedFile(
-  fileId: string
-): Promise<CachedFile | undefined> {
+export async function getStoredFile(fileId: string): Promise<StoredFile | undefined> {
   if (typeof indexedDB === "undefined") return undefined;
   try {
     const db = await getDB();
-    return await txGet<CachedFile>(db, "files", fileId);
+    return await txGet<StoredFile>(db, "files", fileId);
   } catch {
     return undefined;
   }
+}
+
+export async function getCachedFile(fileId: string): Promise<CachedFile | undefined> {
+  const file = await getStoredFile(fileId);
+  if (!file || !("pdfBlob" in file)) return file;
+  // Only legacy single-file callers (e.g. PDF page extraction) need Base64.
+  const { pdfBlob, ...metadata } = file;
+  return { ...metadata, encoding: "base64", content: await fileToBase64(pdfBlob) };
+}
+
+export async function setCachedPdf(file: CachedPdf): Promise<void> {
+  await txPut(await getDB(), "files", file);
 }
 
 export async function setCachedFile(file: CachedFile): Promise<void> {
@@ -424,7 +443,7 @@ export async function renameCachedFile(
   if (typeof indexedDB === "undefined") return;
   try {
     const db = await getDB();
-    const file = await txGet<CachedFile>(db, "files", fileId);
+    const file = await txGet<StoredFile>(db, "files", fileId);
     if (file) {
       file.fileName = newFileName;
       await txPut(db, "files", file);
@@ -510,7 +529,9 @@ export async function getAllCachedFiles(): Promise<CachedFile[]> {
   if (typeof indexedDB === "undefined") return [];
   try {
     const db = await getDB();
-    return await txGetAll<CachedFile>(db, "files");
+    // Bulk text searches and Full Push must never materialize or upload previews.
+    const files = await txGetAll<StoredFile>(db, "files");
+    return files.filter((file): file is CachedFile => !("pdfBlob" in file));
   } catch {
     return [];
   }
@@ -792,9 +813,9 @@ export async function deleteEditHistoryEntry(fileId: string): Promise<void> {
 
 // Read only requested records in one snapshot. Pull needs just checksums,
 // so avoid retaining all the cached file bodies for a large download.
-export async function readSyncFiles<T>(
-  ids: Iterable<string>, select: (file: CachedFile, history?: CachedEditHistoryEntry) => T,
-  includeHistory = false,
+export async function readSyncFiles<T, WithHistory extends boolean = false>(
+  ids: Iterable<string>, select: (file: SyncFile<WithHistory>, history?: CachedEditHistoryEntry) => T,
+  includeHistory?: WithHistory,
 ): Promise<Map<string, T>> {
   const results = new Map<string, T>();
   const keys = [...new Set(ids)];
@@ -809,7 +830,9 @@ export async function readSyncFiles<T>(
       const history = includeHistory ? tx.objectStore("editHistory").get(id) : undefined;
       // Requests are processed in order, so both results are ready here.
       (history ?? file).onsuccess = () => {
-        if (file.result) results.set(id, select(file.result, history?.result));
+        // Previews participate in checksum reads, never in editable push batches.
+        if (!file.result || (includeHistory && "pdfBlob" in file.result)) return;
+        results.set(id, select(file.result, history?.result));
       };
     }
   });

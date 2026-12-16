@@ -1,6 +1,6 @@
 import { collectFilesWithPaths } from "~/utils/tree-helpers";
 import { base64ToBytes } from "~/utils/media-utils";
-import { activeProjectMountParam, getCachedFile, type CachedTreeNode } from "./indexeddb-cache";
+import { activeProjectMountParam, getStoredFile, type CachedTreeNode } from "./indexeddb-cache";
 import { canDownloadCachedFile } from "./file-download-cache";
 import { createDriveDownloader, downloadBlob, pickDownloadTarget } from "./drive-download";
 
@@ -21,7 +21,11 @@ export async function downloadFolderZip(folder: CachedTreeNode): Promise<void> {
       if (mount !== activeProjectMountParam()) throw new Error("Workspace changed during download");
       const path = fullPath.slice(folder.name.length + 1).replaceAll("\\", "/");
       if (path.split("/").some(part => !part || part === ".." || part === ".")) throw new Error("Invalid ZIP entry");
-      const cached = await getCachedFile(id);
+      const cached = await getStoredFile(id);
+      if (cached && "pdfBlob" in cached) {
+        await zip.add(path, cached.pdfBlob.stream());
+        continue;
+      }
       if (cached && canDownloadCachedFile(cached, fullPath, mimeType)) {
         const raw = cached.rawContentBase64 ?? (cached.encoding === "base64" ? cached.content : undefined);
         await zip.add(path, raw !== undefined ? new Uint8ArrayReader(base64ToBytes(raw)) : new TextReader(cached.content));

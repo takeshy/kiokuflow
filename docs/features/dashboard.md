@@ -102,7 +102,7 @@ Per kind:
 - **Image** — rendered from a local-first blob URL.
 - **Text** — plain textarea with debounced local-first saves.
 
-Binary kinds load bytes local-first (`readFileBinaryLocal` → base64 cache); files over 20 MB stream directly without caching (mirrors sync behavior). The header shows the memo toggle followed by the current file path as a read-only label — switching files is done in the widget's settings panel (`FileConfigEditor`'s @-mention-style picker over `editorCtx.fileList`, persisted as `path`). Only the "no file selected" empty states still render an inline picker. Keeping the memo toggle at the header's left edge means the cell's centered chrome pill can't cover it.
+PDFs share the [editor cache](sync.md#lazy-fetch-uncached-files) and can be reopened offline up to 200 MiB on desktop and 20 MiB on mobile. Other binary files over 20 MiB load directly without caching. The header shows the memo toggle followed by the current file path as a read-only label — switching files is done in the widget's settings panel (`FileConfigEditor`'s @-mention-style picker over `editorCtx.fileList`, persisted as `path`). Only the "no file selected" empty states still render an inline picker. Keeping the memo toggle at the header's left edge means the cell's centered chrome pill can't cover it.
 
 #### Memos
 

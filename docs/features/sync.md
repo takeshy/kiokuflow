@@ -218,7 +218,9 @@ A file is **uncached** when its metadata is tracked in local sync meta but no en
 | Incremental Pull | `remoteOnly` entries from the diff |
 | Mobile / large-file skip | Binary files on mobile, files over 20 MB |
 
-When the user opens an uncached file, `useFileWithCache` fetches the content from Drive, writes it into the cache, and dispatches a `file-cached` event that the file tree uses to update its indicator. No additional sync work is required.
+Opening an uncached file fetches the content from Drive. A successful cache write dispatches a `file-cached` event that updates the file tree.
+
+Opening a PDF in the editor or dashboard caches up to 200 MiB on desktop and 20 MiB on mobile (viewport width up to 768 px). Larger PDFs can still be viewed online. Drive PDFs over 20 MiB are stored as read-only IndexedDB Blobs. The browser computes their checksums in a worker so Pull can discard stale copies. Automatic downloads and uploads retain their existing cache limits.
 
 ### Bulk Caching
 
@@ -227,7 +229,7 @@ Uncached files can be downloaded on demand without waiting for first-open:
 - **Folder right-click → "Cache folder (N)"**: Caches every uncached file under the selected folder (`new:` placeholders excluded). Only shown when uncached files exist in that subtree.
 - **FILES header → Cache icon**: Caches every uncached file in the workspace. Disabled when all files are already cached or a bulk cache is in progress; the tooltip shows the pending count or current progress.
 
-Both paths route through `useSync.cacheFilesByIds`, which chunks the IDs (200 per request), calls the `pullDirect` API, and writes each response into the cache. `cachingProgress` is exposed on the hook for UI feedback and the shared sync lock prevents concurrent bulk operations.
+Both paths use `useSync.cacheFilesByIds`. Desktop browsers download PDFs over 20 MiB and up to 200 MiB directly from Drive one at a time. PDFs without size metadata also use this path. Mobile bulk caching skips binary files. Other eligible files use the `pullDirect` API in batches of up to 200 files. `cachingProgress` is exposed on the hook for UI feedback and the shared sync lock prevents concurrent bulk operations.
 
 ---
 
@@ -242,7 +244,7 @@ Downloads all remote files, skipping those with matching hashes.
 3. **Skip** binary content on mobile and files over 20 MB (the client deliberately sends no `skipHashes`: a cached checksum is the last remote baseline and can still match after the local bytes were edited, so every eligible file is fetched before edit history is cleared)
 4. **Download** all non-skipped files in parallel (max 5 concurrent)
 5. **Update IndexedDB cache** with downloaded files
-6. **Delete stale cache** — remove cached files that no longer exist on remote, plus mobile-binary / over-limit entries
+6. **Delete stale cache** — remove cached files that no longer exist on remote, plus mobile binary and over-limit entries. Desktop keeps read-only PDF previews up to 200 MiB when their computed checksum matches Drive.
 7. **Clear all local edit history** (remote is authoritative)
 8. **Replace local sync meta** entirely with remote meta
 9. **Fire "sync-complete" event** and update localModifiedCount

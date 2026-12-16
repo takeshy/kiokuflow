@@ -1,15 +1,15 @@
 // Loads a binary document (pdf/epub/image) local-first as raw bytes:
-// IndexedDB cache first, raw fetch + cache on miss. Files over the sync
-// layer's large-file threshold stream directly without caching.
+// PDFs share the IDE viewer's cache. Other formats use the sync limit.
 
 import { useEffect, useState } from "react";
+import { loadPdfForView } from "~/services/pdf-cache";
 import { readFileBinaryLocal } from "~/services/drive-local";
 import { activeProjectMountParam, getCachedRemoteMeta } from "~/services/indexeddb-cache";
 import { fetchDriveFileDirect } from "~/services/drive-download";
 import { isLargeFile } from "~/services/sync-client-utils";
 import { base64ToBytes } from "~/utils/media-utils";
 
-export function useBinaryFile(fileId: string | null, enabled: boolean, loadErrorLabel: string) {
+export function useBinaryFile(fileId: string | null, enabled: boolean, loadErrorLabel: string, pdfPath?: string) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -23,6 +23,11 @@ export function useBinaryFile(fileId: string | null, enabled: boolean, loadError
     setLoading(true);
     (async () => {
       try {
+        if (pdfPath) {
+          const data = await loadPdfForView(fileId, pdfPath, abortController.signal);
+          if (!cancelled) setBytes(data);
+          return;
+        }
         const meta = await getCachedRemoteMeta();
         if (isLargeFile(meta?.files[fileId]?.size)) {
           // Too large for the IndexedDB cache (mirrors sync behavior) — stream
@@ -38,8 +43,9 @@ export function useBinaryFile(fileId: string | null, enabled: boolean, loadError
           if (!cancelled) setBytes(base64ToBytes(b64));
         }
       } catch (loadError) {
+        if (cancelled) return;
         console.error(loadError);
-        if (!cancelled) setError(loadErrorLabel);
+        setError(loadErrorLabel);
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -49,7 +55,7 @@ export function useBinaryFile(fileId: string | null, enabled: boolean, loadError
       abortController.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fileId, enabled]);
+  }, [fileId, enabled, pdfPath]);
 
   return { bytes, error, loading };
 }

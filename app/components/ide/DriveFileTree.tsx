@@ -42,7 +42,7 @@ import {
   setCachedFileTree,
   getCachedRemoteMeta,
   setCachedRemoteMeta,
-  getCachedFile,
+  getStoredFile,
   getAllCachedFileIds,
   getEncryptedCachedFileIds,
   getLocallyModifiedFileIds,
@@ -55,7 +55,7 @@ import { isEncryptedFile } from "~/services/crypto-core";
 import { cryptoCache } from "~/services/crypto-cache";
 import { canDownloadCachedFile } from "~/services/file-download-cache";
 import { downloadFolderZip } from "~/services/folder-download";
-import { downloadDriveFileDirect } from "~/services/drive-download";
+import { downloadBlob, downloadDriveFileDirect } from "~/services/drive-download";
 import { collectPushCandidates } from "~/hooks/sync-utils";
 import { ContextMenu, type ContextMenuItem } from "./ContextMenu";
 import { useFileUpload } from "~/hooks/useFileUpload";
@@ -408,8 +408,8 @@ export function DriveFileTree({
         setCachedFiles((prev) => new Set(prev).add(fileId));
         // Check if newly cached file is encrypted by content
         try {
-          const cached = await getCachedFile(fileId);
-          if (cached?.content && isEncryptedFile(cached.content)) {
+          const cached = await getStoredFile(fileId);
+          if (cached && "content" in cached && cached.content && isEncryptedFile(cached.content)) {
             setEncryptedFiles((prev) => new Set(prev).add(fileId));
           } else {
             setEncryptedFiles((prev) => {
@@ -748,7 +748,11 @@ export function DriveFileTree({
           icon: <Download size={ICON.MD} />,
           onClick: async () => {
             const fileName = item.name.split("/").pop() || item.name;
-            const cached = await getCachedFile(item.id);
+            const cached = await getStoredFile(item.id);
+            if (cached && "pdfBlob" in cached) {
+              downloadBlob(cached.pdfBlob, fileName);
+              return;
+            }
             if (cached && canDownloadCachedFile(cached, item.name, item.mimeType)) {
               if (cached.rawContentBase64) {
                 const blob = new Blob([base64ToArrayBuffer(cached.rawContentBase64)], { type: item.mimeType || "application/octet-stream" });

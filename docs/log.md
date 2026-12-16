@@ -2,6 +2,8 @@
 
 ## 2026-12-16
 
+* Desktop browsers now [cache Drive PDFs](features/sync.md#lazy-fetch-uncached-files) up to 200 MiB when opened in the editor or dashboard or cached manually. Automatic sync and mobile viewing keep the 20 MiB limit.
+
 * Gemini Decision 2 now handles [workflow decisions](workflows/workflow_nodes.md#decision), chat routing and [RAG reranking](integrations/rag.md). Existing workflows automatically use the new model with their saved thresholds.
 
 ## 2026-12-14

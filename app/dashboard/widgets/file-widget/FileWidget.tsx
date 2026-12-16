@@ -155,6 +155,7 @@ export default function FileWidget({
     fileId,
     isBinaryKind,
     t("mainViewer.loadError"),
+    kind === "pdf" ? filePath : undefined,
   );
 
   const updateConfig = useCallback(

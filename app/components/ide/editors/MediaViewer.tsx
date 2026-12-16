@@ -3,12 +3,13 @@ import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { useI18n } from "~/i18n/context";
 import { activeProjectMountParam, deleteCachedFile, getCachedFile, setCachedFile, getLocalSyncMeta, setLocalSyncMeta, getCachedRemoteMeta, setCachedRemoteMeta } from "~/services/indexeddb-cache";
+import { InvalidPdfError, loadPdfForView } from "~/services/pdf-cache";
 import { fetchDriveFileDirect } from "~/services/drive-download";
 import { applyBinaryTempFile, isImageFileName, isLargeFile } from "~/services/sync-client-utils";
 import { performTempUpload } from "~/services/temp-upload";
 import { useTempEditConfirm } from "~/hooks/useTempEditConfirm";
 import { TempEditUrlDialog } from "~/components/shared/TempEditUrlDialog";
-import { guessMimeType, bytesToBase64, base64ToBytes, hasPdfHeader } from "~/utils/media-utils";
+import { guessMimeType, bytesToBase64, base64ToBytes } from "~/utils/media-utils";
 import { useEditorContext } from "~/contexts/EditorContext";
 import { IdeDocumentMemo } from "./IdeDocumentMemo";
 import type { PdfViewerHandle } from "~/components/shared/PdfViewer";
@@ -64,18 +65,25 @@ export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fil
     setPdfBytes(null);
     setError(null);
 
+    if (mediaType === "pdf") {
+      const controller = new AbortController();
+      loadPdfForView(fileId, fileName, controller.signal).then(bytes => {
+        if (!controller.signal.aborted) setPdfBytes(bytes);
+      }).catch(error => {
+        if (!controller.signal.aborted) {
+          setError(t(error instanceof InvalidPdfError ? "pdf.openFailed" : "mainViewer.offlineNoCache"));
+        }
+      });
+      return () => controller.abort();
+    }
+
     let cancelled = false;
     (async () => {
       const cached = await getCachedFile(fileId);
       if (cancelled) return;
 
       // Helper: create blob URL from bytes and set as src
-      // (PDFs keep raw bytes instead — pdf.js consumes them directly)
       const showBlob = (buf: ArrayBuffer) => {
-        if (mediaType === "pdf") {
-          setPdfBytes(new Uint8Array(buf));
-          return;
-        }
         const mime = fileMimeType || guessMimeType(fileName);
         const blob = new Blob([buf], { type: mime });
         const url = URL.createObjectURL(blob);
@@ -91,9 +99,6 @@ export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fil
       if (cached?.encoding === "base64" && cached.content) {
         try {
           const bytes = base64ToBytes(cached.content);
-          if (mediaType === "pdf" && !hasPdfHeader(bytes)) {
-            throw new Error("Cached PDF header is invalid");
-          }
           showBlob(bytes.buffer as ArrayBuffer);
           loadedFromCache = true;
         } catch (cacheError) {
@@ -115,10 +120,6 @@ export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fil
           const arrayBuffer = await res.arrayBuffer();
           if (cancelled) return;
           const bytes = new Uint8Array(arrayBuffer);
-          if (mediaType === "pdf" && !hasPdfHeader(bytes)) {
-            setError(t("pdf.openFailed"));
-            return;
-          }
           if (!isLargeFile(String(bytes.byteLength))) {
             await setCachedFile({
               fileId,
