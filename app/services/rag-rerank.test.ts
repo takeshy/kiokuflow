@@ -34,7 +34,7 @@ test("Gemini, direct Jev and OpenRouter use their own endpoints, credentials and
       assert.equal(headers.get("x-goog-api-key"), provider === "gemini" ? "gemini-key" : null);
       assert.equal(headers.get("Authorization"), provider === "gemini" ? null : `Bearer ${provider}-key`);
       const body = JSON.parse(String(init?.body));
-      assert.equal(body.model, provider === "gemini" ? "gemini-decision-1" : provider === "router" ? "~typesafe/jev-latest" : "jev-latest");
+      assert.equal(body.model, provider === "gemini" ? "gemini-decision-2" : provider === "router" ? "~typesafe/jev-latest" : "jev-latest");
       assert.equal(body.questions.result_0.type, "score"); assert.equal(body.questions.result_0.criteria.length, 4);
       return answers(init, key => key === "result_1" ? 2.8 : 0.5);
     });

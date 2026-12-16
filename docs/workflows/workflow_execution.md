@@ -248,9 +248,9 @@ These 4 base node types call `POST /api/workflow/execute-node` per invocation. P
 
 ### Decision execution
 
-`decision` uses the dedicated decision API contract in `app/engine/decision.ts` and node options in `app/engine/decision-options.ts`. Browser execution delegates the request to `/api/workflow/execute-node`, then uses its validated result and route to update history and continue; full server execution calls the same handler directly. API keys remain in the server session. The selected chat or Vertex model does not choose the decision provider. The default is `gemini-decision-1`; explicit `jev` and `openrouter` models use those configured connections. Requests have a 20-second deadline, cancellation and rate-limit retries. Invalid or partial answers fail the node before saving; they never imply a false branch. See [node reference](workflow_nodes.md#decision) for configuration and examples.
+`decision` uses the dedicated decision API contract in `app/engine/decision.ts` and node options in `app/engine/decision-options.ts`. Browser execution delegates the request to `/api/workflow/execute-node`, then uses its validated result and route to update history and continue; full server execution calls the same handler directly. API keys remain in the server session. The selected chat or Vertex model does not choose the decision provider. The default is `gemini-decision-2`; explicit `jev` and `openrouter` models use those configured connections. Requests have a 20-second deadline, cancellation and rate-limit retries. Invalid or partial answers fail the node before saving; they never imply a false branch. See [node reference](workflow_nodes.md#decision) for configuration and examples.
 
-Scheduled execution can use `gemini-decision-1` with the Gemini API key stored on the Hubwork account, including when chat uses personal Vertex AI. Jev and OpenRouter decision keys are available through interactive sessions; the scheduler does not store these keys. Decision-only workflows do not require a completed Vertex chat configuration.
+Scheduled execution can use `gemini-decision-2` with the Gemini API key stored on the Hubwork account, including when chat uses personal Vertex AI. Jev and OpenRouter decision keys are available through interactive sessions; the scheduler does not store these keys. Decision-only workflows do not require a completed Vertex chat configuration.
 
 ### Node Execution API
 
@@ -279,7 +279,7 @@ Scheduled execution can use `gemini-decision-1` with the Gemini API key stored o
   "decision": {
     "result": false,
     "branch": false,
-    "input": { "input": "", "model": "gemini-decision-1", "prompt": "Is this urgent?", "type": "boolean" }
+    "input": { "input": "", "model": "gemini-decision-2", "prompt": "Is this urgent?", "type": "boolean" }
   }
 }
 ```

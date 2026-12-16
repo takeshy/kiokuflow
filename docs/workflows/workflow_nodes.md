@@ -126,7 +126,7 @@ Evaluate text with a dedicated decision model. Available in the node editor as *
 ```yaml
 - id: judge
   type: decision
-  model: gemini-decision-1
+  model: gemini-decision-2
   prompt: "Does the input describe an urgent request?"
   input: "{{text}}"
   saveTo: urgent
@@ -136,7 +136,7 @@ Evaluate text with a dedicated decision model. Available in the node editor as *
 
 | Property | Description |
 |----------|-------------|
-| `model` | `gemini-decision-1` (default), `jev`, or `openrouter`. Uses the selected provider's configured, unlocked API key, independently of chat/Vertex model selection. `jev` respects Settings' Jev OpenRouter switch. |
+| `model` | `gemini-decision-2` (default), `jev`, or `openrouter`. Uses the selected provider's configured, unlocked API key, independently of chat/Vertex model selection. `jev` respects Settings' Jev OpenRouter switch. |
 | `decisionType` | `boolean` (default), `score`, `choice`, `noul` (probability), or `batch`. |
 | `prompt` | Instructions with variable expansion; required except for batch. |
 | `input` | Text to evaluate, with variable expansion. |
@@ -150,7 +150,9 @@ Evaluate text with a dedicated decision model. Available in the node editor as *
 
 Score results are numbers from 0 to criteria.length - 1 (fractional values allowed). Noul results are numbers from 0 to 1 (default threshold 0.5). Boolean results save as `"true"` / `"false"`; choice results save as strings. Batch results save as a JSON object string, available through nested variable access. Invalid answers, unavailable keys, API errors and timeouts fail the node rather than silently choosing a branch. Requests have a 20-second deadline including rate-limit retries and support cancellation.
 
-Scheduled workflows can use `gemini-decision-1` with the Gemini API key stored on the Hubwork account, even when chat uses personal Vertex AI. Jev and OpenRouter keys are available through interactive sessions; the scheduler does not store them.
+Existing workflows that specify `gemini-decision-1` or `gemini` automatically use `gemini-decision-2`. Execution history records the model used. Thresholds stay unchanged. Check representative inputs near your thresholds because [Decision 2 can assign different probabilities](https://aistudio.google.com/docs/decisions-api#calibration-migration).
+
+Scheduled workflows can use `gemini-decision-2` with the Gemini API key stored on the Hubwork account, even when chat uses personal Vertex AI. Jev and OpenRouter keys are available through interactive sessions. The scheduler does not store them.
 
 ```yaml
 # Choice routing

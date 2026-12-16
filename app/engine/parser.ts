@@ -1,4 +1,5 @@
 import yaml from "js-yaml";
+import { normalizeDecisionModel } from "./decision";
 import { isBranchingNode, isBooleanBranchNode, isChoiceDecision, parseDecisionBranches } from "./decision-options";
 import type {
   Workflow,
@@ -130,6 +131,9 @@ export function parseWorkflowData(data: Record<string, unknown>): Workflow {
       }
     }
 
+    if (typeRaw === "decision" && properties.model) {
+      properties.model = normalizeDecisionModel(properties.model);
+    }
     const workflowNode: WorkflowNode = { id, type: typeRaw, properties };
     workflow.nodes.set(id, workflowNode);
     if (workflow.startNode === null) {

@@ -1,3 +1,4 @@
+import { GEMINI_DECISION_MODEL } from "~/engine/decision";
 import type { WorkflowNodeType } from "~/engine/types";
 import { AVAILABLE_MODELS } from "~/types/settings";
 
@@ -44,7 +45,7 @@ function getTypeSpecificPropertyDefs(type: WorkflowNodeType, context?: NodePrope
         { key: "decisionType", label: "Decision Type", required: false, options: ["boolean", "score", "choice", "noul", "batch"], defaultValue: "boolean" },
         { key: "prompt", label: "Decision Instructions", required: true, multiline: true, placeholder: "Does the input describe an urgent request?" },
         { key: "input", label: "Input to Evaluate", required: false, multiline: true, placeholder: "{{text}}" },
-        { key: "model", label: "Decision Model", required: false, options: ["gemini-decision-1", "jev", "openrouter"], defaultValue: "gemini-decision-1" },
+        { key: "model", label: "Decision Model", required: false, options: [GEMINI_DECISION_MODEL, "jev", "openrouter"], defaultValue: GEMINI_DECISION_MODEL },
         { key: "criteria", label: "Criteria (JSON)", required: true, multiline: true, placeholder: '["Low", "Medium", "High"] or {"urgent":"Needs immediate action","normal":"Can wait"}' },
         { key: "threshold", label: "Threshold (greater than or equal)", required: false, placeholder: "Defaults to midpoint; supports {{variables}}" },
         { key: "branches", label: "Choice Destinations (JSON)", required: true, multiline: true, placeholder: '{"urgent":"urgent_node","normal":"normal_node"}' },

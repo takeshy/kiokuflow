@@ -7,6 +7,7 @@ import type {
   ModelInfo,
 } from "~/types/settings";
 import { getAvailableModels } from "~/types/settings";
+import { GEMINI_DECISION_MODEL } from "./decision";
 
 interface WorkflowSpecContext {
   apiPlan?: ApiPlan;
@@ -213,7 +214,7 @@ Pause execution.
 
 #### decision
 Use a dedicated Gemini, Jev, or OpenRouter decision API to evaluate text. Runs through the server in both local and server workflow execution. Independent of chat/Vertex model selection.
-- **model** (optional): "gemini-decision-1" (default, uses unlocked Gemini API key), "jev" (uses Jev settings, including its OpenRouter switch), or "openrouter" (uses unlocked OpenRouter API key). Chat models are not supported. Missing/locked keys and malformed responses fail the workflow.
+- **model** (optional): "${GEMINI_DECISION_MODEL}" (default, uses unlocked Gemini API key), "jev" (uses Jev settings, including its OpenRouter switch), or "openrouter" (uses unlocked OpenRouter API key). Chat models are not supported. Missing/locked keys and malformed responses fail the workflow.
 - **decisionType** (optional): "boolean" (default), "score", "choice", "noul", or "batch".
 - **prompt** (required except batch): Evaluation instructions; supports variables.
 - **input** (optional): Text to evaluate, usually \`{{text}}\`.
@@ -224,7 +225,7 @@ Use a dedicated Gemini, Jev, or OpenRouter decision API to evaluate text. Runs t
 - **questions** (required for batch): JSON object or YAML mapping of named questions, each with type (boolean/score/choice/noul), instructions and any required criteria. All answers are validated before saving.
 - **saveTo** (optional; required for batch): Result variable. Booleans are strings "true"/"false", score/noul are numbers, choice is a string, batch is a JSON object string accessible as \`{{answers.urgency}}\`.
 - **next** (batch only): Continue normally; batch does not branch automatically. Inspect saved results using an if node.
-- **Execution limits**: Requests have a 20-second deadline including rate-limit retries and support cancellation. Scheduled workflows can use "gemini-decision-1" with the Gemini API key stored on the Hubwork account; the scheduler does not store Jev/OpenRouter keys. Decision-only workflows do not require a completed Vertex chat setup.
+- **Execution limits**: Requests have a 20-second deadline including rate-limit retries and support cancellation. Scheduled workflows can use "${GEMINI_DECISION_MODEL}" with the Gemini API key stored on the Hubwork account; the scheduler does not store Jev/OpenRouter keys. Decision-only workflows do not require a completed Vertex chat setup.
 
 \`\`\`yaml
 - id: judge

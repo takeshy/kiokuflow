@@ -6,6 +6,7 @@ import { executeWorkflowLocally, type LocalExecuteCallbacks } from "./local-exec
 import { handleDecisionNode } from "./handlers/decision";
 import { requestDecision, requestDecisions, type DecisionDefinition } from "./decision";
 import { getWorkflowNodeSpec } from "./workflowSpec";
+import { getNodePropertyDefs } from "~/utils/workflow-node-properties";
 import { workflowToMermaid } from "~/utils/workflow-to-mermaid";
 import type { ExecutionContext, ServiceContext, WorkflowNode } from "./types";
 
@@ -25,12 +26,15 @@ for (const fixture of [
   { properties: { decisionType: "score", criteria: ["Low", "Medium", "High"] }, answer: { type: "score", score: 0.9 }, value: 0.9, route: "no" },
   { properties: { decisionType: "noul" }, answer: { type: "noul", noul: 0.5 }, value: 0.5, route: "yes" },
   { properties: { decisionType: "noul" }, answer: { type: "noul", noul: 0.49 }, value: 0.49, route: "no" },
+  { properties: { decisionType: "noul" }, answer: { type: "noul", noul: 0 }, value: 0, route: "no" },
+  { properties: { decisionType: "noul" }, answer: { type: "noul", noul: 1 }, value: 1, route: "yes" },
   { properties: { decisionType: "choice", criteria: { true: "A", false: "B" }, branches: { true: "no", false: "yes" } }, answer: { type: "choice", choice: "true" }, value: "true", route: "no" },
   { properties: { decisionType: "choice", criteria: { urgent: "Now", normal: "Later" }, branches: { urgent: "end", normal: "no" } }, answer: { type: "choice", choice: "urgent" }, value: "urgent", route: undefined },
 ]) {
   test(`server routes and records ${JSON.stringify(fixture.properties)} / ${JSON.stringify(fixture.answer)}`, async t => {
     t.mock.method(globalThis, "fetch", async (_url, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
+      assert.equal(body.model, "gemini-decision-2");
       assert.equal(body.input[0].text, "An urgent request");
       assert.match(body.questions.decision.instructions, /Is An urgent request urgent/);
       return Response.json({ answers: { decision: fixture.answer } });
@@ -44,16 +48,39 @@ for (const fixture of [
     assert.equal(result.context.variables.get("route"), fixture.route);
     assert.equal(result.historyRecord?.steps[0].status, "success");
     assert.equal(result.historyRecord?.steps[0].variablesSnapshot?.text, "An urgent request");
-    assert.equal(result.historyRecord?.steps[0].input?.model, "gemini-decision-1");
+    assert.equal(result.historyRecord?.steps[0].input?.model, "gemini-decision-2");
   });
 }
 
-for (const model of ["gemini-decision-1", "jev", "openrouter"]) {
+test("the editor and re-saved workflows use Gemini Decision 2 for legacy Gemini models", () => {
+  const field = getNodePropertyDefs("decision").find(def => def.key === "model");
+  assert.equal(field?.defaultValue, "gemini-decision-2");
+  assert.deepEqual(field?.options, ["gemini-decision-2", "jev", "openrouter"]);
+  for (const model of ["gemini-decision-1", "gemini"]) {
+    const parsed = workflow({ model });
+    assert.equal(parsed.nodes.get("judge")?.properties.model, "gemini-decision-2");
+    assert.match(serializeWorkflow(parsed), /model: gemini-decision-2/);
+  }
+});
+
+test("a legacy decision model supplied by a variable uses Decision 2 in requests and history", async t => {
+  t.mock.method(globalThis, "fetch", async (_url, init?: RequestInit) => {
+    assert.equal(JSON.parse(String(init?.body)).model, "gemini-decision-2");
+    return Response.json({ answers: { decision: { type: "choice", choice: "true" } } });
+  });
+  const ctx = context();
+  ctx.variables.set("model", "gemini-decision-1");
+  const result = await executeWorkflow(workflow({ model: "{{model}}" }), ctx, services);
+  assert.equal(result.historyRecord?.status, "completed");
+  assert.equal(result.historyRecord?.steps[0].input?.model, "gemini-decision-2");
+});
+
+for (const model of ["gemini-decision-2", "jev", "openrouter"]) {
   test(`decision selects ${model} independently of the chat model`, async t => {
     t.mock.method(globalThis, "fetch", async (url, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body));
       const headers = new Headers(init?.headers);
-      if (model === "gemini-decision-1") {
+      if (model === "gemini-decision-2") {
         assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/decisions");
         assert.equal(headers.get("x-goog-api-key"), "test-gemini");
         assert.equal(body.model, model);
@@ -258,5 +285,5 @@ test("decision parses implicit false continuation and rejects missing or broken 
 
 test("AI workflow specification exposes the dedicated decision contract", () => {
   const spec = getWorkflowNodeSpec(["decision"]);
-  for (const term of ["#### decision", "gemini-decision-1", "jev", "boolean", "score", "choice", "noul", "batch", "branches", "questions", "saveTo"]) assert.ok(spec.includes(term), term);
+  for (const term of ["#### decision", "gemini-decision-2", "jev", "boolean", "score", "choice", "noul", "batch", "branches", "questions", "saveTo"]) assert.ok(spec.includes(term), term);
 });

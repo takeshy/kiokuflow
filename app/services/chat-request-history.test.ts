@@ -57,7 +57,9 @@ test("routing uses the saved provider and unlocked key, and returns only matchin
     if (url.startsWith("https://www.googleapis.com/drive/v3/files/settings")) return Response.json({ ...DEFAULT_USER_SETTINGS, chatRouting: "gemini" });
     assert.equal(url, "https://generativelanguage.googleapis.com/v1beta/decisions");
     assert.equal(new Headers(init?.headers).get("x-goog-api-key"), "test-routing");
-    assert.deepEqual(Object.keys(JSON.parse(String(init?.body)).questions), ["candidate_0", "candidate_1"]);
+    const body = JSON.parse(String(init?.body));
+    assert.equal(body.model, "gemini-decision-2");
+    assert.deepEqual(Object.keys(body.questions), ["candidate_0", "candidate_1"]);
     return Response.json({ answers: { candidate_0: { type: "choice", choice: "false" }, candidate_1: { type: "choice", choice: "true" } } });
   });
   const request = new Request("https://app.example/api/chat/routing", { method: "POST",

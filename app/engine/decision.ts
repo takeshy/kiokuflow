@@ -1,13 +1,18 @@
 // Adapted from obsidian-llm-hub-common (MIT; see THIRD_PARTY_NOTICES.md).
 // Contract: https://docs.typesafe.ai/api/system-one.md (named questions and typed answers).
 const GEMINI_DECISIONS_URL = "https://generativelanguage.googleapis.com/v1beta/decisions";
-const GEMINI_DECISION_MODEL = "gemini-decision-1";
+export const GEMINI_DECISION_MODEL = "gemini-decision-2";
 const OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions";
 const JEV_MODEL = "~typesafe/jev-latest";
 const TYPESAFE_DECISIONS_URL = "https://api.typesafe.ai/v1/systemone";
 const TYPESAFE_JEV_MODEL = "jev-latest";
 
 export const DECISION_TIMEOUT_MS = 20_000;
+
+/** Resolve saved workflow aliases both when loading YAML and after variable expansion. */
+export function normalizeDecisionModel(model: string): string {
+  return model === "gemini" || model === "gemini-decision-1" ? GEMINI_DECISION_MODEL : model;
+}
 
 export type DecisionDefinition =
   | { type: "boolean" }

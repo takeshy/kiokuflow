@@ -1,5 +1,5 @@
 import type { ExecutionContext, ServiceContext, WorkflowNode } from "../types";
-import { requestDecision, requestDecisions, type DecisionResult } from "../decision";
+import { GEMINI_DECISION_MODEL, normalizeDecisionModel, requestDecision, requestDecisions, type DecisionResult } from "../decision";
 import { decisionThreshold, getDecisionNodeDefinition, getDecisionNodeQuestions, isBatchDecision, parseDecisionBranches, validateChoiceBranches } from "../decision-options";
 import { replaceVariables } from "./utils";
 
@@ -27,10 +27,10 @@ export async function handleDecisionNode(
     ? decisionThreshold(node, context, definition.type === "score" ? definition.criteria.length - 1 : 1) : undefined;
   if (definition?.type === "choice") validateChoiceBranches(parseDecisionBranches(node.properties.branches || ""), definition.criteria);
 
-  const model = replaceVariables(node.properties.model || "gemini-decision-1", context).trim();
+  const model = normalizeDecisionModel(replaceVariables(node.properties.model || GEMINI_DECISION_MODEL, context).trim());
   let provider: "gemini" | "jev" | "openrouter";
   let apiKey: string | undefined;
-  if (model === "gemini" || model === "gemini-decision-1") {
+  if (model === GEMINI_DECISION_MODEL) {
     provider = "gemini";
     apiKey = services.geminiApiKey;
   } else if (model === "jev" || model === "jev-latest") {

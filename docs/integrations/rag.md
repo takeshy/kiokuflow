@@ -119,7 +119,7 @@ optional, so an OpenAI key can be saved for embedding without enabling chat.
 Connection verification and model discovery do not save settings. Edits survive
 provider-tab changes, and failed validation leaves all provider settings unchanged.
 
-Gemini uses `gemini-decision-1` at
+Gemini uses `gemini-decision-2` at
 `https://generativelanguage.googleapis.com/v1beta/decisions`, with the unlocked
 Gemini API key configured in AI providers. Jev uses a direct key configured under
 **AI providers > Jev**, or explicitly uses the configured OpenRouter key. Direct

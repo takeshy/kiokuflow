@@ -1,3 +1,4 @@
+import { GEMINI_DECISION_MODEL } from "~/engine/decision";
 import type { SessionTokens } from "./session.server";
 import type { UserSettings } from "~/types/settings";
 import type { JevCandidate, JevContent, JevContentResolver } from "./jev-rag.server";
@@ -47,7 +48,7 @@ async function scoreRequest(config: RerankConfig, query: string, items: { key: s
   }
   const gemini = config.provider === "gemini";
   const url = gemini ? GEMINI_DECISIONS_URL : config.useOpenRouter ? "https://openrouter.ai/api/alpha/decisions" : "https://api.typesafe.ai/v1/systemone";
-  const body = JSON.stringify(gemini ? { model: "gemini-decision-1", input, questions } : { model: config.useOpenRouter ? "~typesafe/jev-latest" : "jev-latest", state: `Search query: ${query}`, questions, ...(Object.keys(assets).length ? { assets } : {}) });
+  const body = JSON.stringify(gemini ? { model: GEMINI_DECISION_MODEL, input, questions } : { model: config.useOpenRouter ? "~typesafe/jev-latest" : "jev-latest", state: `Search query: ${query}`, questions, ...(Object.keys(assets).length ? { assets } : {}) });
   for (let attempt = 0; ; attempt++) {
     signal.throwIfAborted();
     const response = await fetch(url, { method: "POST", signal, redirect: "error", headers: {
