@@ -10,7 +10,6 @@ import {
   findFileByNameLocal,
   findFileByNameLocalLoose,
   mimeTypeFromFileName,
-  readFileBinaryLocal,
   readFileLocal,
   renameFileLocal,
   saveBinaryFileLocal,
@@ -28,7 +27,8 @@ import { FilePreviewModal } from "../widgets/FilePreviewModal";
 import type { MdEditMode } from "~/components/ide/editors/MarkdownFileEditor";
 import { appendSystemTimeline } from "~/services/system-timeline";
 import GfmMarkdownPreview from "~/components/ide/GfmMarkdownPreview";
-import { bytesToBase64, base64ToBytes } from "~/utils/media-utils";
+import { readFileBlobLocal } from "~/services/media-cache";
+import { bytesToBase64 } from "~/utils/media-utils";
 import { KanbanTaskModal, type KanbanTaskInput } from "./KanbanTaskModal";
 import {
   type KanbanAttachment,
@@ -608,10 +608,8 @@ export default function KanbanWidget({
       setPreviewRow({ id: found.id, fileId: found.id, fileName: found.name, cells: {} });
       return;
     }
-    const bytes = base64ToBytes(await readFileBinaryLocal(found.id));
-    const url = URL.createObjectURL(new Blob([Uint8Array.from(bytes)], {
-      type: found.mimeType || mimeTypeFromFileName(found.name),
-    }));
+    const blob = await readFileBlobLocal(found.id);
+    const url = URL.createObjectURL(blob.slice(0, blob.size, found.mimeType || mimeTypeFromFileName(found.name)));
     const anchor = document.createElement("a");
     anchor.href = url;
     anchor.download = attachment.label || found.name.split("/").pop() || "attachment";

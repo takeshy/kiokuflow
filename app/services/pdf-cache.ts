@@ -1,5 +1,6 @@
 import { isLargeFile, LARGE_FILE_CACHE_THRESHOLD, shouldTreatAsBinaryFile } from "kiokuflow-sync-core/files";
-import { base64ToBytes, bytesToBase64, getMediaType, hasPdfHeader } from "~/utils/media-utils";
+import { base64ToBytes, getMediaType, hasPdfHeader } from "~/utils/media-utils";
+import { blobContent } from "./binary-cache";
 import { fetchDriveFileDirect } from "./drive-download";
 import { activeProjectMountParam, deleteCachedFile, getStoredFile, getCachedRemoteMeta, setCachedFile } from "./indexeddb-cache";
 import * as drive from "./indexeddb-cache-drive";
@@ -49,19 +50,17 @@ async function savePdf(fileId: string, name: string, blob: Blob, mount: string |
   const record = {
     fileId, fileName: meta?.name || name, modifiedTime: meta?.modifiedTime ?? "", cachedAt: Date.now(),
   };
-  if (!mount && isLargeFile(blob.size)) {
-    const md5Checksum = await pdfChecksum(blob);
-    if (activeProjectMountParam()) return;
-    await drive.setCachedPdf({ ...record, md5Checksum, pdfBlob: blob });
-  } else {
-    const content = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
-    if (mount !== activeProjectMountParam()) return;
-    await setCachedFile({
-      ...record, md5Checksum: meta?.md5Checksum ?? "", content, encoding: "base64", dirty: false,
-      contentType: "application/pdf",
-    });
-  }
+  const previewOnly = !mount && isLargeFile(blob.size);
+  const md5Checksum = previewOnly ? await pdfChecksum(blob) : meta?.md5Checksum ?? "";
+  if (mount !== activeProjectMountParam()) return;
+  await setCachedFile({
+    ...record, ...blobContent(blob), md5Checksum, previewOnly, dirty: false, contentType: "application/pdf",
+  });
   window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId } }));
+}
+
+async function validPdf(blob: Blob) {
+  return hasPdfHeader(new Uint8Array(await blob.slice(0, 1029).arrayBuffer()));
 }
 
 export async function cacheDrivePdf(fileId: string, name: string, response: Response) {
@@ -71,22 +70,25 @@ export async function cacheDrivePdf(fileId: string, name: string, response: Resp
   }
   const blob = await response.blob();
   if (blob.size > DESKTOP_PDF_LIMIT) return;
-  if (!hasPdfHeader(new Uint8Array(await blob.slice(0, 1029).arrayBuffer()))) throw new InvalidPdfError(name);
+  if (!await validPdf(blob)) throw new InvalidPdfError(name);
   await savePdf(fileId, name, blob, null);
 }
 
 // Both the IDE and dashboard must check the cache before attempting a network
 // request, including when the PDF is larger than the sync download threshold.
 export async function loadPdfForView(fileId: string, name: string, signal: AbortSignal): Promise<Uint8Array> {
+  const blob = await loadPdfBlob(fileId, name, signal);
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function loadPdfBlob(fileId: string, name: string, signal: AbortSignal): Promise<Blob> {
   const mount = activeProjectMountParam();
   const cached = await getStoredFile(fileId);
   signal.throwIfAborted();
-  if (cached && ("pdfBlob" in cached || cached.encoding === "base64")) {
+  if (cached?.encoding) {
     try {
-      const bytes = "pdfBlob" in cached
-        ? new Uint8Array(await cached.pdfBlob.arrayBuffer())
-        : base64ToBytes(cached.content);
-      if (hasPdfHeader(bytes)) return bytes;
+      const blob = cached.encoding === "blob" ? cached.content : new Blob([base64ToBytes(cached.content)]);
+      if (await validPdf(blob)) return blob;
     } catch {
       // A broken cache entry can be recovered by downloading again.
     }
@@ -98,9 +100,8 @@ export async function loadPdfForView(fileId: string, name: string, signal: Abort
     : await fetchDriveFileDirect(fileId, signal);
   if (!response.ok) throw new Error(`PDF download failed (${response.status})`);
   const blob = await response.blob();
-  const bytes = new Uint8Array(await blob.arrayBuffer());
   signal.throwIfAborted();
-  if (!hasPdfHeader(bytes)) throw new InvalidPdfError(name);
+  if (!await validPdf(blob)) throw new InvalidPdfError(name);
   if (blob.size <= pdfCacheLimit(window.matchMedia("(max-width: 768px)").matches)) {
     // A full browser cache must not prevent viewing the downloaded document.
     try {
@@ -109,13 +110,13 @@ export async function loadPdfForView(fileId: string, name: string, signal: Abort
       console.warn("Could not cache PDF", error);
     }
   }
-  return bytes;
+  return blob;
 }
 
 export async function retainLargePdf(fileId: string, remote: RemoteFile, mobile: boolean) {
   if (manualCacheRoute(remote, mobile) !== "pdf" || !remote.md5Checksum) return false;
   const cached = await drive.getStoredFile(fileId);
-  if (!cached || !("pdfBlob" in cached) || cached.md5Checksum !== remote.md5Checksum) return false;
+  if (!cached?.previewOnly || cached.md5Checksum !== remote.md5Checksum) return false;
   if (remote.name && cached.fileName !== remote.name) await drive.renameCachedFile(fileId, remote.name);
   return true;
 }

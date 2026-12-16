@@ -409,7 +409,7 @@ export function DriveFileTree({
         // Check if newly cached file is encrypted by content
         try {
           const cached = await getStoredFile(fileId);
-          if (cached && "content" in cached && cached.content && isEncryptedFile(cached.content)) {
+          if (cached && !cached.encoding && cached.content && isEncryptedFile(cached.content)) {
             setEncryptedFiles((prev) => new Set(prev).add(fileId));
           } else {
             setEncryptedFiles((prev) => {
@@ -749,8 +749,8 @@ export function DriveFileTree({
           onClick: async () => {
             const fileName = item.name.split("/").pop() || item.name;
             const cached = await getStoredFile(item.id);
-            if (cached && "pdfBlob" in cached) {
-              downloadBlob(cached.pdfBlob, fileName);
+            if (cached?.encoding === "blob") {
+              downloadBlob(cached.content, fileName);
               return;
             }
             if (cached && canDownloadCachedFile(cached, item.name, item.mimeType)) {

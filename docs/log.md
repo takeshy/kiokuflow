@@ -2,6 +2,10 @@
 
 ## 2026-12-16
 
+* Cached PDFs reopen at the last reading position in the editor, dashboard file widget and dashboard preview. Positions are saved in this browser.
+
+* Drive and project caches now store binary files as Blobs. The browser converts older Base64 entries when each file is opened. [Media previews and downloads](features/sync.md) use the cached bytes directly.
+
 * Desktop browsers now [cache Drive PDFs](features/sync.md#lazy-fetch-uncached-files) up to 200 MiB when opened in the editor or dashboard or cached manually. Automatic sync and mobile viewing keep the 20 MiB limit.
 
 * Gemini Decision 2 now handles [workflow decisions](workflows/workflow_nodes.md#decision), chat routing and [RAG reranking](integrations/rag.md). Existing workflows automatically use the new model with their saved thresholds.

@@ -2,14 +2,14 @@ import { useState, useEffect, useCallback, useRef, lazy, Suspense, type ReactNod
 import { createPortal } from "react-dom";
 import { Loader2 } from "lucide-react";
 import { useI18n } from "~/i18n/context";
-import { activeProjectMountParam, deleteCachedFile, getCachedFile, setCachedFile, getLocalSyncMeta, setLocalSyncMeta, getCachedRemoteMeta, setCachedRemoteMeta } from "~/services/indexeddb-cache";
+import { getCachedFile, getLocalSyncMeta, setLocalSyncMeta, getCachedRemoteMeta, setCachedRemoteMeta } from "~/services/indexeddb-cache";
 import { InvalidPdfError, loadPdfForView } from "~/services/pdf-cache";
-import { fetchDriveFileDirect } from "~/services/drive-download";
-import { applyBinaryTempFile, isImageFileName, isLargeFile } from "~/services/sync-client-utils";
+import { loadMediaBlob } from "~/services/media-cache";
+import { applyBinaryTempFile, isImageFileName } from "~/services/sync-client-utils";
 import { performTempUpload } from "~/services/temp-upload";
 import { useTempEditConfirm } from "~/hooks/useTempEditConfirm";
 import { TempEditUrlDialog } from "~/components/shared/TempEditUrlDialog";
-import { guessMimeType, bytesToBase64, base64ToBytes } from "~/utils/media-utils";
+import { guessMimeType } from "~/utils/media-utils";
 import { useEditorContext } from "~/contexts/EditorContext";
 import { IdeDocumentMemo } from "./IdeDocumentMemo";
 import type { PdfViewerHandle } from "~/components/shared/PdfViewer";
@@ -65,85 +65,22 @@ export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fil
     setPdfBytes(null);
     setError(null);
 
-    if (mediaType === "pdf") {
-      const controller = new AbortController();
-      loadPdfForView(fileId, fileName, controller.signal).then(bytes => {
-        if (!controller.signal.aborted) setPdfBytes(bytes);
-      }).catch(error => {
-        if (!controller.signal.aborted) {
-          setError(t(error instanceof InvalidPdfError ? "pdf.openFailed" : "mainViewer.offlineNoCache"));
-        }
-      });
-      return () => controller.abort();
-    }
-
-    let cancelled = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     (async () => {
-      const cached = await getCachedFile(fileId);
-      if (cancelled) return;
-
-      // Helper: create blob URL from bytes and set as src
-      const showBlob = (buf: ArrayBuffer) => {
-        const mime = fileMimeType || guessMimeType(fileName);
-        const blob = new Blob([buf], { type: mime });
-        const url = URL.createObjectURL(blob);
-        if (cancelled) {
-          URL.revokeObjectURL(url);
-          return;
-        }
-        blobUrlRef.current = url;
-        setSrc(url);
-      };
-
-      let loadedFromCache = false;
-      if (cached?.encoding === "base64" && cached.content) {
-        try {
-          const bytes = base64ToBytes(cached.content);
-          showBlob(bytes.buffer as ArrayBuffer);
-          loadedFromCache = true;
-        } catch (cacheError) {
-          console.warn("Discarding invalid cached binary file.", cacheError);
-          await deleteCachedFile(fileId).catch(() => undefined);
-        }
+      if (mediaType === "pdf") {
+        const bytes = await loadPdfForView(fileId, fileName, signal);
+        if (!signal.aborted) setPdfBytes(bytes);
+      } else {
+        const blob = await loadMediaBlob(fileId, fileName, fileMimeType, signal);
+        if (signal.aborted) return;
+        blobUrlRef.current = URL.createObjectURL(blob);
+        setSrc(blobUrlRef.current);
       }
-      if (!loadedFromCache) {
-        // Fetch Drive bytes in the browser; project mounts keep using GCS.
-        try {
-          const res = activeProjectMountParam()
-            ? await fetch(`/api/drive/files?action=raw&fileId=${encodeURIComponent(fileId)}`)
-            : await fetchDriveFileDirect(fileId);
-          if (cancelled) return;
-          if (!res.ok) {
-            setError(t("mainViewer.loadError"));
-            return;
-          }
-          const arrayBuffer = await res.arrayBuffer();
-          if (cancelled) return;
-          const bytes = new Uint8Array(arrayBuffer);
-          if (!isLargeFile(String(bytes.byteLength))) {
-            await setCachedFile({
-              fileId,
-              content: bytesToBase64(bytes),
-              md5Checksum: "",
-              modifiedTime: new Date().toISOString(),
-              cachedAt: Date.now(),
-              fileName,
-              encoding: "base64",
-            });
-            if (cancelled) return;
-            window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId } }));
-          }
-          showBlob(arrayBuffer);
-        } catch {
-          // Network error (offline) - no cache available
-          setError(t("mainViewer.offlineNoCache"));
-        }
-      }
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    })().catch(error => {
+      if (!signal.aborted) setError(t(error instanceof InvalidPdfError ? "pdf.openFailed" : "mainViewer.offlineNoCache"));
+    });
+    return () => controller.abort();
   }, [fileId, fileName, fileMimeType, mediaType, t]);
 
   // Cleanup blob URL on unmount
@@ -285,6 +222,7 @@ export function MediaViewer({ fileId, fileName, mediaType, fileMimeType }: { fil
       >
         <LazyPdfViewer
           ref={pdfRef}
+          fileId={fileId}
           data={pdfBytes}
           title={fileName}
           onTextLayerRendered={() => setPdfPagesTick((value) => value + 1)}

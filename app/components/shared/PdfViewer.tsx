@@ -1,6 +1,8 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { getDocument, GlobalWorkerOptions, version } from "pdfjs-dist";
+import { activeProjectMountParam, getStoredFile } from "~/services/indexeddb-cache";
+import { PdfReadingPosition } from "./pdfReadingPosition";
 import { PdfPageWindow } from "./pdfPageWindow";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useI18n } from "~/i18n/context";
@@ -20,12 +22,13 @@ export interface PdfViewerHandle {
 // pdf.js based viewer: canvas rendering plus a text layer per page so quotes
 // can be selected, searched, and highlighted (ported from mdwys).
 const PdfViewer = forwardRef<PdfViewerHandle, {
+  fileId: string;
   data: Uint8Array | null;
   title: string;
   scalePercent?: number;
   onTextLayerRendered?: (page: number, root: HTMLElement) => void;
   onCurrentPageChange?: (page: number) => void;
-}>(function PdfViewer({ data, title, scalePercent = 100, onTextLayerRendered, onCurrentPageChange }, ref) {
+}>(function PdfViewer({ fileId, data, title, scalePercent = 100, onTextLayerRendered, onCurrentPageChange }, ref) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement | null>(null);
   const pagesRef = useRef<PdfPageWindow | null>(null);
@@ -65,8 +68,12 @@ const PdfViewer = forwardRef<PdfViewerHandle, {
         });
         const doc = await task.promise;
         if (cancelled) return null;
-        const firstPage = await doc.getPage(1);
+        const mount = activeProjectMountParam();
+        const [firstPage, cached] = await Promise.all([doc.getPage(1), getStoredFile(fileId)]);
         if (cancelled) return null;
+        const reading = cached?.encoding === "blob" && cached.content.size === bytes.byteLength
+          ? new PdfReadingPosition(mount, fileId, JSON.stringify([doc.fingerprints, bytes.byteLength]))
+          : undefined;
         const pages = new PdfPageWindow(
           root, doc, firstPage.getViewport({ scale: 1 }), scalePercentRef.current,
           (page, layer) => onTextLayerRenderedRef.current?.(page, layer),
@@ -74,6 +81,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, {
             setCurrentPage(page);
             onCurrentPageChangeRef.current?.(page);
           },
+          reading,
         );
         pagesRef.current = pages;
         setPageCount(doc.numPages);
@@ -94,7 +102,7 @@ const PdfViewer = forwardRef<PdfViewerHandle, {
       pagesRef.current = null;
       void task?.destroy().catch(() => undefined);
     };
-  }, [data]);
+  }, [data, fileId]);
 
   useEffect(() => { pagesRef.current?.setZoom(scalePercent); }, [scalePercent]);
 

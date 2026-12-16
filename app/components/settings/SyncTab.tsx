@@ -1,3 +1,4 @@
+import { fileToBase64 } from "~/utils/file-bytes";
 import { useState, useEffect, useCallback } from "react";
 import { useMergeMode, type MergeMode } from "~/hooks/useMergeMode";
 import { useFetcher } from "react-router";
@@ -74,8 +75,8 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
     try {
       const {
         setLocalSyncMeta,
-        getAllCachedFiles,
-        getCachedFile,
+        getAllStoredFiles,
+        getStoredFile,
         setCachedFile,
         deleteCachedFile,
         getCachedRemoteMeta,
@@ -84,7 +85,7 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         getLocallyModifiedFileIds,
       } = await import("~/services/indexeddb-cache");
       const { ragRegisterInBackground } = await import("~/services/rag-sync");
-      const allCached = await getAllCachedFiles();
+      const allCached = await getAllStoredFiles();
       const cachedRemote = await getCachedRemoteMeta();
       const modifiedIds = await getLocallyModifiedFileIds();
 
@@ -108,9 +109,9 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
         }
         pushedFiles.push({
           fileId: cached.fileId,
-          content: cached.content,
+          content: cached.encoding === "blob" ? await fileToBase64(cached.content) : cached.content,
           fileName,
-          ...(cached.encoding === "base64" ? { encoding: "base64" as const } : {}),
+          ...(cached.encoding ? { encoding: "base64" as const } : {}),
         });
       }
 
@@ -137,7 +138,7 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
           driveIdByPushedId.set(r.fileId, r.newFileId ?? r.fileId);
           if (r.newFileId) {
             // File was recreated with a new ID — remove old cache entry, create new one
-            const oldCached = await getCachedFile(r.fileId);
+            const oldCached = await getStoredFile(r.fileId);
             await deleteCachedFile(r.fileId);
             if (oldCached) {
               await setCachedFile({
@@ -149,7 +150,7 @@ export function SyncTab({ settings }: { settings: UserSettings }) {
               });
             }
           } else {
-            const cached = await getCachedFile(r.fileId);
+            const cached = await getStoredFile(r.fileId);
             if (cached) {
               await setCachedFile({
                 ...cached,

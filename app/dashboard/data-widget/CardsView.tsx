@@ -31,7 +31,7 @@ function extractWikiEmbed(value: string): string | null {
 
 /**
  * Resolve a single image value to a displayable URL.
- * - Data URI (data:image/...;base64,...) → use directly (IndexedDB image format)
+ * - Data URI (data:image/...;base64,...) → use directly
  * - Full URL (http/https) → use directly
  * - Drive file ID (alphanumeric with dashes, 20+ chars) → /api/drive/files?action=raw
  * - Drive path (contains / or has a file extension) → resolve via findFileByNameLocal
@@ -46,7 +46,7 @@ function resolveStaticUrl(value: unknown): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
 
-  // Inline base64 image (how images are stored in the IndexedDB cache).
+  // Inline base64 image.
   if (trimmed.startsWith("data:image/")) {
     return trimmed;
   }

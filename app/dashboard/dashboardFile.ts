@@ -249,7 +249,7 @@ export async function listDashboardFiles(): Promise<DashboardFileEntry[]> {
 
   // Fallback: scan cached files if meta is missing or incomplete
   if (entries.length === 0) {
-    const allFiles = await getAllCachedFiles();
+    const allFiles = await getAllCachedFiles(true);
     for (const f of allFiles) {
       if (f.fileName?.startsWith(`${DASHBOARD_FOLDER}/`) && f.fileName.endsWith(DASHBOARD_EXT) && !isHiddenDashboardPath(f.fileName)) {
         entries.push({
@@ -285,7 +285,7 @@ export async function loadDashboardByPath(
   }
 
   if (!fileId) {
-    const allFiles = await getAllCachedFiles();
+    const allFiles = await getAllCachedFiles(true);
     for (const f of allFiles) {
       if (f.fileName === path) {
         fileId = f.fileId;

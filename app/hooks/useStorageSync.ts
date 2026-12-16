@@ -14,6 +14,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { sameCachedContent } from "~/services/binary-cache";
 import { useEnterpriseSelection } from "~/contexts/EnterpriseContext";
 import {
   getCachedObject,
@@ -462,7 +463,7 @@ export function useStorageSync() {
             };
             const updated = {
               ...cached,
-              syncedContent: cached.content,
+              syncedContent: cached.encoding === "utf-8" ? cached.content : undefined,
               md5Hash: object.md5Hash,
               revision: object.revision,
               dirty: false,
@@ -471,15 +472,11 @@ export function useStorageSync() {
             // Same rule as pushObject: an edit made during the write stays dirty.
             const stored = await updateCachedObject(mountKey, updated.objectPath, (current) => {
               if (!current) return undefined;
-              if (current.content === cached.content && current.encoding === cached.encoding) {
-                return updated;
-              }
+              const matched = sameCachedContent(current, cached);
               return {
-                ...current,
-                syncedContent: cached.content,
-                md5Hash: updated.md5Hash,
-                revision: updated.revision,
-                dirty: true,
+                ...current, md5Hash: updated.md5Hash, revision: updated.revision,
+                syncedContent: updated.syncedContent, dirty: !matched,
+                cachedAt: matched ? updated.cachedAt : current.cachedAt,
               };
             });
             // This force-write bypasses pushObject, so record the returned GCS

@@ -430,7 +430,7 @@ export function useSync() {
       // 6. Collect modified files and batch update on Drive.
       // All editHistory ids are eligible: tracked files and new/untracked
       // files alike (e.g. right after new: → Drive migration).
-      const { filesToPush, reverted } = await preparePushBatch(modifiedIds, cachedRemote?.files, remoteMeta?.files);
+      const { filesToPush, reverted, binaryVersions } = await preparePushBatch(modifiedIds, cachedRemote?.files, remoteMeta?.files);
 
       // Batch push files to Drive via single API call
       const pushedResultIds = new Set<string>();
@@ -454,7 +454,7 @@ export function useSync() {
         await applyPushBatch(results.flatMap(result => {
           pushedResultIds.add(result.fileId);
           const content = sentContent.get(result.fileId);
-          return content === undefined ? [] : [{ fileId: result.fileId, content, metadata: result }];
+          return content === undefined ? [] : [{ fileId: result.fileId, content, binaryVersion: binaryVersions.get(result.fileId), metadata: result }];
         }), pendingDeletions.filter(entry => !failedDeletionIds.has(entry.fileId)));
 
         // Merge only the pushed files' entries into localSyncMeta. The

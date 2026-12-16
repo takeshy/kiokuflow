@@ -6,7 +6,7 @@ import { processDriveEvent } from "~/utils/drive-file-local";
 import type { FileListItem } from "~/contexts/EditorContext";
 import type { RagSetting } from "~/types/settings";
 import { resolveRerankProvider } from "./rag-search-options";
-import { getAllCachedFiles, getCachedFile, getCachedRemoteMeta, activeProjectMountKey } from "./indexeddb-cache";
+import { getAllCachedFiles, getStoredFile, getCachedFile, getCachedRemoteMeta, activeProjectMountKey } from "./indexeddb-cache";
 import { getCachedLoaderDataInMemory } from "./loader-data-memory";
 import { searchFileNames, searchFileContents } from "./file-search";
 import { isEncryptedFile } from "./crypto-core";
@@ -50,8 +50,12 @@ function excerpt(text: string, source: string, args: Record<string, unknown> = {
 }
 
 async function readBytes(fileId: string, signal: AbortSignal) {
-  const cached = await getCachedFile(fileId);
+  const cached = await getStoredFile(fileId);
   signal.throwIfAborted();
+  if (cached?.encoding === "blob") {
+    if (cached.content.size > MAX_BYTES) throw new Error("File exceeds the 20 MB Live read limit.");
+    return new Uint8Array(await cached.content.arrayBuffer());
+  }
   if (cached?.encoding === "base64") {
     if (cached.content.length > MAX_BYTES * 4 / 3 + 4) throw new Error("File exceeds the 20 MB Live read limit.");
     return base64ToBytes(cached.content);
@@ -191,9 +195,9 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
       }
       const mimeType = meta?.files[file.id]?.mimeType || "";
       if (/^(image|audio|video)\//.test(mimeType) || /\.(png|jpe?g|gif|webp|mp[34]|wav|zip|doc|xls)$/i.test(file.name)) throw new Error("Live reads text, text PDFs and DOCX/XLSX/PPTX. Use text chat for this file type.");
-      const cached = await getCachedFile(file.id); checkScope();
+      const cached = await getStoredFile(file.id); checkScope();
       if (cached) {
-        if (cached.encoding === "base64") throw new Error("This binary format cannot be read in Live.");
+        if (cached.encoding) throw new Error("This binary format cannot be read in Live.");
         return excerpt(cached.content, file.name, args);
       }
       const response = await fetch(`/api/drive/files?action=read&fileId=${encodeURIComponent(file.id)}`, { signal });
@@ -220,7 +224,7 @@ export function createLiveFileToolRunner(getContext: () => LiveFileContext, rag?
       if (call.name === "list_drive_files") return { files: scoped.slice(0, 80).map(file => ({ id: file.id, name: file.path || file.name })), total: scoped.length, ...(scoped.length > 80 ? { truncated: true, hint: "Search by name or narrow the folder." } : {}) };
       if (typeof args.query !== "string" || !args.query.trim() || args.query.length > 16000) throw new Error("Enter a search query.");
       if (args.searchContent !== undefined && typeof args.searchContent !== "boolean") throw new Error("searchContent must be a boolean.");
-      const cached = args.searchContent ? await getAllCachedFiles() : []; checkScope();
+      const cached = args.searchContent ? await getAllCachedFiles(true) : []; checkScope();
       const current = context.currentFile;
       if (args.searchContent && current?.content !== null && current?.content !== undefined && scoped.some(file => file.id === current.id)) {
         const index = cached.findIndex(file => file.fileId === current.id);

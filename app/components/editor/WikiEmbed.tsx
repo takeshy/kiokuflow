@@ -1,9 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, X } from "lucide-react";
-import { getCachedFile, setCachedFile } from "~/services/indexeddb-cache";
+import { loadMediaBlob } from "~/services/media-cache";
+import { getCachedFile } from "~/services/indexeddb-cache";
 import { parseFrontmatter } from "~/components/editor/FrontmatterEditor";
-import { bytesToBase64, base64ToBytes, guessMimeType } from "~/utils/media-utils";
+import { guessMimeType } from "~/utils/media-utils";
 import { extractMarkdownSubpath, parseEmbedSpec } from "~/utils/wiki-subpath";
 import { resolveWikiTarget } from "~/utils/wiki-links";
 import { parseCanvas } from "~/utils/canvas-data";
@@ -44,45 +45,14 @@ function useFileBlobUrl(file: FileListItem): string | null {
   const blobUrlRef = useRef<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
-    const setBlob = (buf: ArrayBuffer) => {
-      const blob = new Blob([buf], { type: guessMimeType(file.name) });
-      const url = URL.createObjectURL(blob);
-      if (cancelled) {
-        URL.revokeObjectURL(url);
-        return;
-      }
-      blobUrlRef.current = url;
-      setSrc(url);
-    };
-    (async () => {
-      const cached = await getCachedFile(file.id);
-      if (cancelled) return;
-      if (cached?.encoding === "base64" && cached.content) {
-        setBlob(base64ToBytes(cached.content).buffer as ArrayBuffer);
-        return;
-      }
-      try {
-        const res = await fetch(`/api/drive/files?action=raw&fileId=${encodeURIComponent(file.id)}`);
-        if (cancelled || !res.ok) return;
-        const buf = await res.arrayBuffer();
-        if (cancelled) return;
-        await setCachedFile({
-          fileId: file.id,
-          content: bytesToBase64(new Uint8Array(buf)),
-          md5Checksum: "",
-          modifiedTime: new Date().toISOString(),
-          cachedAt: Date.now(),
-          fileName: file.path || file.name,
-          encoding: "base64",
-        });
-        setBlob(buf);
-      } catch {
-        // offline, no cache — leave src null
-      }
-    })();
+    const controller = new AbortController();
+    loadMediaBlob(file.id, file.path || file.name, null, controller.signal).then(blob => {
+      if (controller.signal.aborted) return;
+      blobUrlRef.current = URL.createObjectURL(blob);
+      setSrc(blobUrlRef.current);
+    }).catch(() => { /* Offline with no cached preview. */ });
     return () => {
-      cancelled = true;
+      controller.abort();
       if (blobUrlRef.current) {
         URL.revokeObjectURL(blobUrlRef.current);
         blobUrlRef.current = null;

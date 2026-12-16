@@ -1,3 +1,4 @@
+import { fileToBase64 } from "~/utils/file-bytes";
 import { preparePushContent } from "./edit-history-local";
 import { readSyncFiles } from "./indexeddb-cache-drive";
 import { isSyncExcludedPath } from "./sync-client-utils";
@@ -17,15 +18,21 @@ export async function preparePushBatch(
   remoteFiles: SyncMeta["files"] | undefined,
 ) {
   const filesToPush: Upload[] = [];
+  const binaryVersions = new Map<string, string>();
   const reverted: Array<{ fileId: string; content: string }> = [];
   // Reduce each record while reading it. Neither the request nor completion
   // needs to retain the cached object or the history used to generate its diff.
   const prepared = await readSyncFiles(
     [...modifiedIds].filter(id => !id.startsWith("new:")),
     (cached, history) => {
-      const { fileId, content, encoding } = cached;
+      const { fileId } = cached;
       const fileName = cached.fileName ?? cachedFiles?.[fileId]?.name ?? remoteFiles?.[fileId]?.name ?? fileId;
       if (isSyncExcludedPath(fileName)) return null;
+      if (cached.encoding === "blob") {
+        binaryVersions.set(fileId, cached.binaryVersion);
+        return { fileId, fileName, encoding: cached.encoding, content: cached.content } as const;
+      }
+      const { content, encoding } = cached;
       const result = preparePushContent(cached, history);
       if (result.reverted) return { fileId, content };
       return { fileId, content, fileName, encoding, historyDiff: result.historyDiff };
@@ -33,10 +40,12 @@ export async function preparePushBatch(
   );
   for (const item of prepared.values()) {
     if (!item) continue;
-    if (item.fileName !== undefined) filesToPush.push(item);
+    if (item.encoding === "blob") {
+      filesToPush.push({ ...item, encoding: "base64", content: await fileToBase64(item.content) });
+    } else if (item.fileName !== undefined) filesToPush.push(item);
     else reverted.push(item);
   }
-  return { filesToPush, reverted };
+  return { filesToPush, reverted, binaryVersions };
 }
 
 export async function uploadPushBatch(

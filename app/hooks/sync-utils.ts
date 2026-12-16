@@ -139,7 +139,7 @@ export async function collectPushCandidates(
   const files: Array<{ id: string; name: string; type: "new" | "modified" }> = [];
   const candidates = await readSyncFiles(modifiedIds, (cached, history) => {
     const name = cached.fileName || remoteFiles[cached.fileId]?.name || cached.fileId;
-    if (isSyncExcludedPath(name) || originalFromSnapshot(cached, history) === cached.content) return null;
+    if (isSyncExcludedPath(name) || (cached.encoding !== "blob" && originalFromSnapshot(cached, history) === cached.content)) return null;
     return name;
   }, true);
   for (const [id, name] of candidates) {

@@ -6,7 +6,6 @@
 
 import {
   readFileLocal,
-  readFileBinaryLocal,
   searchFilesLocal,
   writeFileLocal,
   renameFileLocal,
@@ -15,9 +14,10 @@ import {
   findFileByNameLocal,
   getRemoteMetaFiles,
 } from "./drive-local";
-import { getCachedFile, getCachedRemoteMeta, renameCachedFile } from "./indexeddb-cache";
+import { getStoredFile, getCachedRemoteMeta, renameCachedFile } from "./indexeddb-cache";
 import { isPdfToolPageRangeSet, pdfPagesForReading, pdfPagesMediaResult, pdfToolPageRangeFromArgs } from "./pdf-tool-pages";
-import { base64ToBytes } from "~/utils/media-utils";
+import { fileToBase64 } from "~/utils/file-bytes";
+import { readFileBlobLocal } from "~/services/media-cache";
 import type { DriveEditProposal, DriveEvent } from "~/engine/local-executor";
 
 const GEMINI_MEDIA_PREFIXES = ["image/", "audio/", "video/"];
@@ -114,7 +114,7 @@ export async function executeLocalDriveTool(
       // Check mime type from remote meta
       const meta = await getCachedRemoteMeta();
       const fileMeta = meta?.files[fileId];
-      const cached = fileMeta?.name ? undefined : await getCachedFile(fileId);
+      const cached = fileMeta?.name ? undefined : await getStoredFile(fileId);
       const fileName = fileMeta?.name || cached?.fileName || fileId;
       const mimeType = /\.pdf$/i.test(fileName) ? "application/pdf" : fileMeta?.mimeType || cached?.contentType || "text/plain";
       const pageRange = pdfToolPageRangeFromArgs(args);
@@ -123,7 +123,7 @@ export async function executeLocalDriveTool(
       if (mimeType === "application/pdf" && (args.outlineOnly === true || args.pdfFormat === "text" || args.pdfFormat === "image" || isPdfToolPageRangeSet(pageRange))) {
         let bytes: Uint8Array;
         try {
-          bytes = base64ToBytes(await readFileBinaryLocal(fileId));
+          bytes = new Uint8Array(await (await readFileBlobLocal(fileId)).arrayBuffer());
         } catch {
           return { error: `Failed to read binary file: ${fileId}` };
         }
@@ -139,16 +139,14 @@ export async function executeLocalDriveTool(
 
       if (isGeminiSupportedMedia(mimeType)) {
         try {
-          const base64 = await readFileBinaryLocal(fileId);
-          // Check size limit (base64 is ~4/3 of raw bytes)
-          const estimatedBytes = Math.ceil(base64.length * 3 / 4);
-          if (estimatedBytes > MAX_INLINE_DATA_BYTES) {
-            return { error: `File is too large (${Math.round(estimatedBytes / 1024 / 1024)}MB). Maximum supported size is 20MB.${mimeType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}` };
+          const blob = await readFileBlobLocal(fileId);
+          if (blob.size > MAX_INLINE_DATA_BYTES) {
+            return { error: `File is too large (${Math.round(blob.size / 1024 / 1024)}MB). Maximum supported size is 20MB.${mimeType === "application/pdf" ? " Read it a few pages at a time with startPage and endPage." : ""}` };
           }
           return {
             __mediaData: {
               mimeType,
-              base64,
+              base64: await fileToBase64(blob),
               fileName,
             },
           };

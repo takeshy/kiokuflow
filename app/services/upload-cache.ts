@@ -1,3 +1,4 @@
+import { blobContent } from "./binary-cache";
 import {
   activeProjectMountParam, deleteCachedFile, getLocalSyncMeta, setCachedFile, setLocalSyncMeta,
   type LocalSyncMeta,
@@ -24,12 +25,12 @@ export async function recordUploads(
       continue;
     }
     const binary = shouldTreatAsBinaryFile(name, uploaded.mimeType);
-    const base64 = await fileToBase64(file);
-    const content = binary ? base64 : await file.text();
+    const payload = binary
+      ? blobContent(file)
+      : { content: await file.text(), rawContentBase64: await fileToBase64(file) };
     if (mount !== activeProjectMountParam()) return;
     await setCachedFile({
-      fileId: id, content, md5Checksum, modifiedTime, cachedAt: Date.now(), fileName: name,
-      ...(binary ? { encoding: "base64" as const } : { rawContentBase64: base64 }),
+      fileId: id, ...payload, md5Checksum, modifiedTime, cachedAt: Date.now(), fileName: name,
     });
     window.dispatchEvent(new CustomEvent("file-cached", { detail: { fileId: id } }));
   }

@@ -22,8 +22,8 @@ export async function downloadFolderZip(folder: CachedTreeNode): Promise<void> {
       const path = fullPath.slice(folder.name.length + 1).replaceAll("\\", "/");
       if (path.split("/").some(part => !part || part === ".." || part === ".")) throw new Error("Invalid ZIP entry");
       const cached = await getStoredFile(id);
-      if (cached && "pdfBlob" in cached) {
-        await zip.add(path, cached.pdfBlob.stream());
+      if (cached?.encoding === "blob") {
+        await zip.add(path, cached.content.stream());
         continue;
       }
       if (cached && canDownloadCachedFile(cached, fullPath, mimeType)) {

@@ -63,7 +63,7 @@ export async function resolveWorkflowFileId(
     }
   }
 
-  const allFiles = await getAllCachedFiles();
+  const allFiles = await getAllCachedFiles(true);
   for (const f of allFiles) {
     if (f.fileName === workflowPath) return f.fileId;
   }
@@ -373,7 +373,7 @@ async function loadCacheFile(
     }
   }
 
-  const allFiles = await getAllCachedFiles();
+  const allFiles = await getAllCachedFiles(true);
   for (const file of allFiles) {
     if (file.fileName !== path) continue;
     return (await readCachedJson(file.fileId)) ?? {};

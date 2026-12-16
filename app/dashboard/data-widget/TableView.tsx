@@ -30,7 +30,7 @@ function isEditableType(value: unknown): boolean {
   );
 }
 
-/** Inline base64 image (how images are stored in the IndexedDB cache). */
+/** Inline base64 image. */
 function isDataImage(value: unknown): value is string {
   return typeof value === "string" && value.startsWith("data:image/");
 }

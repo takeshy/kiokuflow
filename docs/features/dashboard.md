@@ -96,7 +96,7 @@ config:
 Per kind:
 
 - **Markdown** — the normal markdown editor inline via `MarkdownFileEditor` — the same **preview / wysiwyg / code** toggle, frontmatter, and wiki links as the main editor, with local-first saving (`useFileWithCache`). The view mode defaults to **preview** on the first view of a session, then a session-scoped variable remembers the user's last explicit toggle across file switches.
-- **PDF** — pdf.js (`app/components/shared/PdfViewer.tsx`): per-page canvas + selectable text layer, lazy page rendering (IntersectionObserver), page navigation, zoom via `viewFontScale`. The same component also powers the IDE's `MediaViewer` PDF display.
+- **PDF** — The editor, dashboard file widget and dashboard preview use the same pdf.js viewer. It renders nearby pages with selectable text and supports navigation and zoom. Cached PDFs reopen at the last page and relative position within that page, even after resizing. Reading positions stay in this browser, scoped to the workspace and file. A different PDF fingerprint or file size resets the position. Explicit navigation from a memo takes priority.
 - **EPUB** — the ZIP is unpacked client-side (`app/utils/epub.ts`, fflate) into one self-contained HTML document (spine sections `epub-chapter-N`, images inlined as data URLs, scripts stripped) shown in a sandboxed iframe (`allow-same-origin`, no scripts). Font size and page width adjust via the header steppers.
 - **HTML** — same sandboxed iframe with the font/width adjustments.
 - **Image** — rendered from a local-first blob URL.
@@ -239,7 +239,7 @@ config:
   cols: 3                 # cards per row (collapses to 1 on very narrow widgets)
 ```
 
-Cards map row fields to structured slots (title/subtitle/image/body/badges) — there are no free-form template strings. If `title` is unmapped, `CardsView` falls back to the row's file name, so a freshly added card always shows something (this fixes the "blank card" symptom). `image` accepts an Obsidian internal embed/link (`![[folder/cover.png]]` / `[[cover.png]]`, resolved via `findFileByNameLocal`), a Drive path (`folder/cover.png`), a Drive file ID, a full URL, or an inline data URI (`data:image/...;base64,...`, the format images take in the IndexedDB cache). Prefer references (`![[…]]` / path) over base64 — the AI generation guidance instructs the model to reference existing Drive images and only inline base64 when it actually generates a new image. Clicking a card opens the underlying file.
+Cards map row fields to structured slots (title/subtitle/image/body/badges) — there are no free-form template strings. If `title` is unmapped, `CardsView` falls back to the row's file name, so a freshly added card always shows something (this fixes the "blank card" symptom). `image` accepts an Obsidian internal embed/link (`![[folder/cover.png]]` / `[[cover.png]]`, resolved via `findFileByNameLocal`), a Drive path (`folder/cover.png`), a Drive file ID, a full URL, or an inline data URI (`data:image/...;base64,...`). Prefer references (`![[…]]` / path) over base64 — the AI generation guidance instructs the model to reference existing Drive images and only inline base64 when it actually generates a new image. Clicking a card opens the underlying file.
 
 **`table` config**
 

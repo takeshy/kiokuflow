@@ -50,7 +50,9 @@ Each metadata contains:
 - `lastUpdatedAt`: Timestamp of last sync
 - `files`: MD5 checksum and modification time for each file (keyed by file ID)
 
-File contents are cached in the IndexedDB `files` store. All edits update this cache directly (no Drive API call). The MD5 checksum in the metadata is only updated during sync operations (Push/Pull) and file reads — it reflects the last-synced state, not the current local content. Local modifications are tracked separately via the `editHistory` store.
+Drive stores file contents in the IndexedDB `files` store. Project mounts use the `objects` store. Both keep binary content as Blobs, including small PDFs, images, audio and video. Individual reads upgrade older Base64 cache entries and the previous large PDF preview format. Media viewers and downloads use the Blob directly. APIs that require Base64 receive it on demand. A binary version identifier lets sync detect a replacement made during an upload without comparing Blob object identities.
+
+All edits update this cache directly (no Drive API call). The MD5 checksum in the metadata is only updated during sync operations (Push/Pull) and file reads — it reflects the last-synced state, not the current local content. Local modifications are tracked separately via the `editHistory` store.
 
 ### Background Polling
 
@@ -300,7 +302,7 @@ Keep Remote, binary overwrites and unconfirmed history writes use **browser-loca
 - it is listed, previewed, restored and deleted in Settings → Sync → Conflict Backups ("In this browser");
 - it is deleted together with the cache (e.g. when the root folder is changed).
 
-Binary files round-trip through base64: the winning content is uploaded with a binary update/create, and a binary backup keeps its base64 content with `encoding: "base64"`.
+The sync API transfers binary files as Base64. The browser stores new binary conflict backups as Blobs and converts them to Base64 for the existing restore API.
 
 ### Backup Naming
 

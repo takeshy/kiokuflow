@@ -3,11 +3,7 @@
 
 import { useEffect, useState } from "react";
 import { loadPdfForView } from "~/services/pdf-cache";
-import { readFileBinaryLocal } from "~/services/drive-local";
-import { activeProjectMountParam, getCachedRemoteMeta } from "~/services/indexeddb-cache";
-import { fetchDriveFileDirect } from "~/services/drive-download";
-import { isLargeFile } from "~/services/sync-client-utils";
-import { base64ToBytes } from "~/utils/media-utils";
+import { readFileBlobLocal } from "~/services/media-cache";
 
 export function useBinaryFile(fileId: string | null, enabled: boolean, loadErrorLabel: string, pdfPath?: string) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
@@ -28,20 +24,9 @@ export function useBinaryFile(fileId: string | null, enabled: boolean, loadError
           if (!cancelled) setBytes(data);
           return;
         }
-        const meta = await getCachedRemoteMeta();
-        if (isLargeFile(meta?.files[fileId]?.size)) {
-          // Too large for the IndexedDB cache (mirrors sync behavior) — stream
-          // directly without caching.
-          const res = activeProjectMountParam()
-            ? await fetch(`/api/drive/files?action=raw&fileId=${encodeURIComponent(fileId)}`, { signal: abortController.signal })
-            : await fetchDriveFileDirect(fileId, abortController.signal);
-          if (!res.ok) throw new Error(`raw fetch failed: ${res.status}`);
-          const buf = await res.arrayBuffer();
-          if (!cancelled) setBytes(new Uint8Array(buf));
-        } else {
-          const b64 = await readFileBinaryLocal(fileId);
-          if (!cancelled) setBytes(base64ToBytes(b64));
-        }
+        const blob = await readFileBlobLocal(fileId, abortController.signal);
+        const buf = await blob.arrayBuffer();
+        if (!cancelled) setBytes(new Uint8Array(buf));
       } catch (loadError) {
         if (cancelled) return;
         console.error(loadError);

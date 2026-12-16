@@ -35,6 +35,7 @@ test("batch preparation reads one snapshot and reconstructs an exact history dif
   );
   assert.equal(spy.mock.callCount(), 1);
   assert.deepEqual(data, {
+    binaryVersions: new Map(),
     filesToPush: [{
       fileId: "edited", content: "three", fileName: "edited.md", encoding: undefined,
       historyDiff: createDiffStr("one", "three", 3),

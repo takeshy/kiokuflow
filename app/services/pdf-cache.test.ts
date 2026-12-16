@@ -52,8 +52,8 @@ test("desktop preview survives an offline reopen and a matching full pull, then 
   assert.deepEqual(events, ["preview"]);
   const checksum = createHash("md5").update(bytes).digest("hex");
   const cached = await getStoredFile("preview");
-  assert.ok(cached && "pdfBlob" in cached);
-  assert.equal(cached.pdfBlob.size, large.size);
+  assert.ok(cached?.encoding === "blob" && cached.previewOnly);
+  assert.equal(cached.content.size, large.size);
   assert.equal(cached.md5Checksum, checksum);
   assert.equal((await getAllCachedFileIds()).has("preview"), true);
   assert.equal((await getAllCachedFiles()).some(f => f.fileId === "preview"), false);
@@ -93,5 +93,6 @@ test("mobile opens large PDFs without storing them and still caches small PDFs",
   await open("small");
   assert.deepEqual(events, ["small"]);
   const small = await getStoredFile("small");
-  assert.ok(small && "content" in small && atob(small.content) === header);
+  assert.ok(small?.encoding === "blob" && !small.previewOnly);
+  assert.equal(await small.content.text(), header);
 });

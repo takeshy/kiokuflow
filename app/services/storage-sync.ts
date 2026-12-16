@@ -12,13 +12,14 @@
  * See docs/enterprise.md §5.
  */
 
+import { asStringRecord, sameCachedContent } from "./binary-cache";
 import {
   deleteCachedObject,
   deleteEditHistory,
   deleteLocalSyncEntry,
   getCachedObject,
   getRemoteSyncSnapshot,
-  listCachedObjectsForMount,
+  listStoredObjectsForMount,
   listLocalSyncEntriesForMount,
   objectPathForCachedFile,
   setCachedObject,
@@ -26,6 +27,7 @@ import {
   setRemoteSyncSnapshot,
   updateCachedObject,
   type CachedObject,
+  type StoredObject,
   type LocalSyncEntry,
   type RemoteSyncSnapshot,
 } from "./storage-cache";
@@ -176,7 +178,7 @@ export async function buildLocalBaseSnapshot(
 export async function getLocallyModifiedPaths(
   mountKey: string,
 ): Promise<Set<string>> {
-  const all = await listCachedObjectsForMount(mountKey);
+  const all = await listStoredObjectsForMount(mountKey);
   return new Set(
     all
       .filter((o) => o.dirty && !isSyncExcludedPath(o.relativePath))
@@ -232,7 +234,7 @@ async function reconcileCleanCacheWithRemote(
   remote: ObjectSnapshot,
   locallyModified: Set<string>,
 ): Promise<void> {
-  const cachedObjects = await listCachedObjectsForMount(mountKey);
+  const cachedObjects = await listStoredObjectsForMount(mountKey);
   for (const cached of cachedObjects) {
     if (isSyncExcludedPath(cached.relativePath)) continue;
     if (cached.dirty || locallyModified.has(cached.relativePath)) continue;
@@ -274,7 +276,7 @@ export async function fullPullFromRemote(
   let trashedLocalOnlyCount = 0;
   let droppedLocalOnlyCount = 0;
 
-  const cachedObjects = await listCachedObjectsForMount(mountKey);
+  const cachedObjects = await listStoredObjectsForMount(mountKey);
   for (const cached of cachedObjects) {
     if (isSyncExcludedPath(cached.relativePath)) continue;
     if (cached.relativePath.startsWith("trash/")) continue;
@@ -417,7 +419,7 @@ export async function pushObject(
 
   const pushed: CachedObject = {
     ...cached,
-    syncedContent: cached.content,
+    syncedContent: cached.encoding === "utf-8" ? cached.content : undefined,
     md5Hash: result.object.md5Hash,
     revision: result.object.revision,
     dirty: false,
@@ -427,15 +429,11 @@ export async function pushObject(
   // flight keeps its content and stays dirty, now based on the pushed revision.
   const stored = await updateCachedObject(mountKey, cached.objectPath, (current) => {
     if (!current) return undefined;
-    if (current.content === cached.content && current.encoding === cached.encoding) {
-      return pushed;
-    }
+    const matched = sameCachedContent(current, cached);
     return {
-      ...current,
-      syncedContent: cached.content,
-      md5Hash: pushed.md5Hash,
-      revision: pushed.revision,
-      dirty: true,
+      ...current, md5Hash: pushed.md5Hash, revision: pushed.revision,
+      syncedContent: pushed.syncedContent, dirty: !matched,
+      cachedAt: matched ? pushed.cachedAt : current.cachedAt,
     };
   });
   await setLocalSyncEntry(toLocalSyncEntry(pushed));
@@ -444,7 +442,7 @@ export async function pushObject(
   if (!stored || !stored.dirty) {
     await deleteEditHistory(mountKey, relativePath).catch(() => {});
   }
-  return stored ?? pushed;
+  return stored?.dirty ? asStringRecord<CachedObject>(stored) : pushed;
 }
 
 // ---------------------------------------------------------------------------
@@ -486,7 +484,7 @@ export async function dropLocal(
   await deleteLocalSyncEntry(mountKey, objectPath);
 }
 
-function toLocalSyncEntry(obj: CachedObject): LocalSyncEntry {
+function toLocalSyncEntry(obj: StoredObject): LocalSyncEntry {
   return {
     mountKey: obj.mountKey,
     objectPath: obj.objectPath,

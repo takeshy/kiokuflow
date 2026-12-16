@@ -7,6 +7,7 @@
  * See docs/enterprise.md §5.3.
  */
 
+import { asBlobRecord, asStringRecord, type BlobRecord } from "./binary-cache";
 import { appendRestoreDiff } from "~/utils/edit-history-diff";
 
 const DB_NAME = "gemihub-storage";
@@ -25,7 +26,10 @@ const INDEX_EDIT_HISTORY_TENANT = "by_tenant";
 const INDEX_CONFLICT_BACKUPS_TENANT = "by_tenant";
 const INDEX_PENDING_DELETIONS_TENANT = "by_tenant";
 
+export type StoredObject = CachedObject | BlobRecord<CachedObject>;
+
 export interface CachedObject {
+  binaryVersion?: string;
   mountKey: string;
   objectPath: string;
   relativePath: string;
@@ -225,14 +229,22 @@ export async function getCachedObject(
   mountKey: string,
   objectPath: string,
 ): Promise<CachedObject | undefined> {
-  return txPromise(STORE_OBJECTS, "readonly", async (_tx, stores) => {
-    return reqPromise(stores[STORE_OBJECTS].get([mountKey, objectPath]) as IDBRequest<CachedObject | undefined>);
-  });
+  const stored = await getStoredObject(mountKey, objectPath);
+  return stored && asStringRecord<CachedObject>(stored);
 }
 
-export async function setCachedObject(obj: CachedObject): Promise<void> {
+export async function getStoredObject(mountKey: string, objectPath: string): Promise<StoredObject | undefined> {
+  const file = await txPromise(STORE_OBJECTS, "readonly", async (_tx, stores) =>
+    reqPromise(stores[STORE_OBJECTS].get([mountKey, objectPath]) as IDBRequest<StoredObject | undefined>));
+  if (file?.encoding !== "base64") return file;
+  // Upgrade legacy binary records on demand, preserving any intervening edit.
+  return updateCachedObject(mountKey, objectPath, current => current).catch(() => file);
+}
+
+export async function setCachedObject(obj: StoredObject): Promise<void> {
+  const stored = asBlobRecord<CachedObject>(obj);
   await txPromise(STORE_OBJECTS, "readwrite", async (_tx, stores) => {
-    await reqPromise(stores[STORE_OBJECTS].put(obj));
+    await reqPromise(stores[STORE_OBJECTS].put(stored));
   });
 }
 
@@ -244,14 +256,15 @@ export async function setCachedObject(obj: CachedObject): Promise<void> {
 export async function updateCachedObject(
   mountKey: string,
   objectPath: string,
-  update: (current: CachedObject | undefined) => CachedObject | undefined,
-): Promise<CachedObject | undefined> {
+  update: (current: StoredObject | undefined) => StoredObject | undefined,
+): Promise<StoredObject | undefined> {
   return txPromise(STORE_OBJECTS, "readwrite", async (_tx, stores) => {
     const store = stores[STORE_OBJECTS];
     const current = await reqPromise(
-      store.get([mountKey, objectPath]) as IDBRequest<CachedObject | undefined>,
+      store.get([mountKey, objectPath]) as IDBRequest<StoredObject | undefined>,
     );
-    const next = update(current);
+    const value = update(current);
+    const next = value && asBlobRecord<CachedObject>(value);
     if (next) await reqPromise(store.put(next));
     return next;
   });
@@ -285,20 +298,22 @@ export async function deletePendingStorageDeletion(mountKey: string, objectPath:
   });
 }
 
-export async function listCachedObjectsForMount(
-  mountKey: string,
-): Promise<CachedObject[]> {
+export async function listStoredObjectsForMount(mountKey: string): Promise<StoredObject[]> {
   return txPromise(STORE_OBJECTS, "readonly", async (_tx, stores) => {
     const index = stores[STORE_OBJECTS].index(INDEX_OBJECTS_TENANT);
-    return reqPromise(index.getAll(IDBKeyRange.only(mountKey)) as IDBRequest<CachedObject[]>);
+    return reqPromise(index.getAll(IDBKeyRange.only(mountKey)) as IDBRequest<StoredObject[]>);
   });
+}
+
+export async function listCachedObjectsForMount(mountKey: string): Promise<CachedObject[]> {
+  return Promise.all((await listStoredObjectsForMount(mountKey)).map(file => asStringRecord<CachedObject>(file)));
 }
 
 export async function listDirtyObjectsForMount(
   mountKey: string,
 ): Promise<CachedObject[]> {
-  const all = await listCachedObjectsForMount(mountKey);
-  return all.filter((o) => o.dirty);
+  const all = await listStoredObjectsForMount(mountKey);
+  return Promise.all(all.filter(o => o.dirty).map(file => asStringRecord<CachedObject>(file)));
 }
 
 function deleteAllByIndex(index: IDBIndex, key: IDBValidKey): Promise<void> {
@@ -354,7 +369,7 @@ export async function saveLocalConflictBackup(
     createdAt: Date.now(),
   };
   await txPromise(STORE_CONFLICT_BACKUPS, "readwrite", async (_tx, stores) => {
-    await reqPromise(stores[STORE_CONFLICT_BACKUPS].put(saved));
+    await reqPromise(stores[STORE_CONFLICT_BACKUPS].put(asBlobRecord<ConflictBackup>(saved)));
   });
   return saved;
 }
@@ -362,12 +377,13 @@ export async function saveLocalConflictBackup(
 export async function listLocalConflictBackups(
   mountKey: string,
 ): Promise<ConflictBackup[]> {
-  return txPromise(STORE_CONFLICT_BACKUPS, "readonly", async (_tx, stores) => {
+  const saved = await txPromise(STORE_CONFLICT_BACKUPS, "readonly", async (_tx, stores) => {
     const index = stores[STORE_CONFLICT_BACKUPS].index(INDEX_CONFLICT_BACKUPS_TENANT);
     return reqPromise(
-      index.getAll(IDBKeyRange.only(mountKey)) as IDBRequest<ConflictBackup[]>,
+      index.getAll(IDBKeyRange.only(mountKey)) as IDBRequest<Array<ConflictBackup | BlobRecord<ConflictBackup>>>,
     );
   });
+  return Promise.all(saved.map(file => asStringRecord<ConflictBackup>(file)));
 }
 
 export async function deleteLocalConflictBackup(id: string): Promise<void> {

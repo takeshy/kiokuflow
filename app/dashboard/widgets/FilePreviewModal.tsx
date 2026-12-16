@@ -5,17 +5,19 @@
 // (preview / wysiwyg / raw modes, local-first saves); other text and media
 // stay read-only previews.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { ExternalLink, X, Loader2, PenLine } from "lucide-react";
 import { useI18n } from "~/i18n/context";
 import { useEditorContext } from "~/contexts/EditorContext";
+import { useBinaryFile } from "~/hooks/useBinaryFile";
 import { useFileWithCache } from "~/hooks/useFileWithCache";
 import { isMarkdownFile } from "~/utils/frontmatter";
 import { MarkdownFileEditor, type MdEditMode } from "~/components/ide/editors/MarkdownFileEditor";
-import { getCachedFile, setCachedFile } from "~/services/indexeddb-cache";
-import { bytesToBase64, base64ToBytes, guessMimeType } from "~/utils/media-utils";
+import { loadMediaBlob } from "~/services/media-cache";
 import { EpubFileViewer } from "~/components/ide/editors/EpubFileViewer";
+
+const LazyPdfViewer = lazy(() => import("~/components/shared/PdfViewer"));
 
 type MediaKind = "image" | "audio" | "video" | "pdf" | "epub" | "html";
 
@@ -119,6 +121,8 @@ export function FilePreviewModal({
               <div className="flex h-[70vh] min-h-0 overflow-hidden">
                 <EpubFileViewer fileId={fileId} fileName={fileName} />
               </div>
+            ) : kind === "pdf" ? (
+              <PdfPreviewBody fileId={fileId} fileName={fileName} />
             ) : kind ? (
               <BinaryPreviewBody fileId={fileId} fileName={fileName} kind={kind} />
             ) : (
@@ -209,54 +213,39 @@ function TextPreviewBody({ fileId }: { fileId: string }) {
   );
 }
 
+function PdfPreviewBody({ fileId, fileName }: { fileId: string; fileName: string }) {
+  const { t } = useI18n();
+  const { bytes, error } = useBinaryFile(fileId, true, t("mainViewer.loadError"), fileName);
+  const spinner = <Loader2 className="m-auto animate-spin" />;
+  if (error) return <div>{error}</div>;
+  return (
+    <div className="h-[70vh]">
+      <Suspense fallback={spinner}>
+        {bytes ? <LazyPdfViewer fileId={fileId} data={bytes} title={fileName} /> : spinner}
+      </Suspense>
+    </div>
+  );
+}
+
 function BinaryPreviewBody({ fileId, fileName, kind }: { fileId: string; fileName: string; kind: MediaKind }) {
   const { t } = useI18n();
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
     let objectUrl: string | null = null;
-    const show = (buf: ArrayBuffer) => {
-      const blob = new Blob([buf], { type: guessMimeType(fileName) });
+    setError(null);
+    setSrc(null);
+    loadMediaBlob(fileId, fileName, null, controller.signal).then(blob => {
+      if (controller.signal.aborted) return;
       objectUrl = URL.createObjectURL(blob);
-      if (cancelled) {
-        URL.revokeObjectURL(objectUrl);
-        return;
-      }
       setSrc(objectUrl);
-    };
-    (async () => {
-      const cached = await getCachedFile(fileId);
-      if (cancelled) return;
-      if (cached?.encoding === "base64" && cached.content) {
-        show(base64ToBytes(cached.content).buffer as ArrayBuffer);
-        return;
-      }
-      try {
-        const res = await fetch(`/api/drive/files?action=raw&fileId=${encodeURIComponent(fileId)}`);
-        if (!res.ok || cancelled) {
-          if (!cancelled) setError(t("mainViewer.loadError"));
-          return;
-        }
-        const buf = await res.arrayBuffer();
-        if (cancelled) return;
-        await setCachedFile({
-          fileId,
-          content: bytesToBase64(new Uint8Array(buf)),
-          md5Checksum: cached?.md5Checksum ?? "",
-          modifiedTime: cached?.modifiedTime ?? "",
-          cachedAt: Date.now(),
-          fileName,
-          encoding: "base64",
-        });
-        show(buf);
-      } catch {
-        if (!cancelled) setError(t("mainViewer.offlineNoCache"));
-      }
-    })();
+    }).catch(() => {
+      if (!controller.signal.aborted) setError(t("mainViewer.offlineNoCache"));
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [fileId, fileName, t]);

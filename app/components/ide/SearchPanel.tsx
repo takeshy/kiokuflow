@@ -94,7 +94,7 @@ export function SearchPanel({ ragAvailable = false, ragStoreIds, ragSettingName 
     let localResults: FileSearchResult[] = [];
     let appliedMethod: SearchMethod = expanded ? "expanded" : "keyword";
     try {
-      const cached = target === "content" && !serverOnly ? await getAllCachedFiles() : [];
+      const cached = target === "content" && !serverOnly ? await getAllCachedFiles(true) : [];
       if (!current()) return;
       const keywords = serverOnly ? [] : target === "files" ? searchFileNames(fileList, q) : searchFileContents(fileList, cached, q);
       localResults = expanded && (!sentence || forced === "expanded")
@@ -121,7 +121,7 @@ export function SearchPanel({ ragAvailable = false, ragStoreIds, ragSettingName 
         } catch (cause) {
           if (!current()) return;
           if (serverOnly) {
-            const fallbackCache = await getAllCachedFiles();
+            const fallbackCache = await getAllCachedFiles(true);
             if (!current()) return;
             localResults = searchFileContents(fileList, fallbackCache, q);
             appliedMethod = "keyword";

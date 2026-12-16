@@ -18,6 +18,7 @@ import { activeProjectMountKey } from "./indexeddb-cache-mount";
 
 export type {
   CachedFile,
+  StoredFile,
   LocalSyncMeta,
   EditHistoryDiff,
   CachedEditHistoryEntry,
@@ -38,21 +39,21 @@ function onMount(): boolean {
 // --- files ---
 
 export const getStoredFile: typeof drive.getStoredFile = (fileId) =>
-  onMount() ? mount.getCachedFile(fileId) : drive.getStoredFile(fileId);
+  onMount() ? mount.getStoredFile(fileId) : drive.getStoredFile(fileId);
 
 export const getCachedFile: typeof drive.getCachedFile = (fileId) =>
   onMount() ? mount.getCachedFile(fileId) : drive.getCachedFile(fileId);
 
 // The tree also requests push candidates when a project is selected.
 // Its records live in a separate mount-keyed database.
-export async function readSyncFiles<T, WithHistory extends boolean = false>(
-  ids: Iterable<string>, select: (file: drive.SyncFile<WithHistory>, history?: drive.CachedEditHistoryEntry) => T,
-  includeHistory?: WithHistory,
+export async function readSyncFiles<T>(
+  ids: Iterable<string>, select: (file: drive.StoredFile, history?: drive.CachedEditHistoryEntry) => T,
+  includeHistory = false,
 ): Promise<Map<string, T>> {
   if (!onMount()) return drive.readSyncFiles(ids, select, includeHistory);
   const results = new Map<string, T>();
   for (const id of ids) {
-    const file = await mount.getCachedFile(id);
+    const file = await mount.getStoredFile(id);
     if (file) results.set(id, select(file, includeHistory ? await mount.getEditHistoryForFile(id) : undefined));
   }
   return results;
@@ -67,8 +68,11 @@ export const renameCachedFile: typeof drive.renameCachedFile = (fileId, newFileN
 export const deleteCachedFile: typeof drive.deleteCachedFile = (fileId) =>
   onMount() ? mount.deleteCachedFile(fileId) : drive.deleteCachedFile(fileId);
 
-export const getAllCachedFiles: typeof drive.getAllCachedFiles = () =>
-  onMount() ? mount.getAllCachedFiles() : drive.getAllCachedFiles();
+export const getAllStoredFiles: typeof drive.getAllStoredFiles = () =>
+  onMount() ? mount.getAllStoredFiles() : drive.getAllStoredFiles();
+
+export const getAllCachedFiles: typeof drive.getAllCachedFiles = (textOnly) =>
+  onMount() ? mount.getAllCachedFiles(textOnly) : drive.getAllCachedFiles(textOnly);
 
 export const getEncryptedCachedFileIds: typeof drive.getEncryptedCachedFileIds = () =>
   onMount() ? mount.getEncryptedCachedFileIds() : drive.getEncryptedCachedFileIds();

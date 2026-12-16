@@ -3,7 +3,7 @@
 // unless the caller is Drive-specific by design.
 // Uses a singleton DB connection for performance.
 
-import { fileToBase64 } from "~/utils/file-bytes";
+import { asBlobRecord, asStringRecord, sameCachedContent, type BlobRecord } from "./binary-cache";
 import { appendRestoreDiff, createDiffStr } from "~/utils/edit-history-diff";
 import { isEncryptedFile } from "./crypto-core";
 import type { FileSyncMeta } from "./sync-diff";
@@ -23,7 +23,9 @@ export interface CachedFile {
   modifiedTime: string;
   cachedAt: number;
   fileName?: string;
-  encoding?: "base64"; // present for binary files stored as base64
+  encoding?: "base64"; // String-based APIs and legacy cache records
+  binaryVersion?: string;
+  previewOnly?: boolean;
   /** Drive ID reserved before the first upload. Reuse for every attempt. */
   pendingRemoteFileId?: string;
   frontmatter?: Record<string, unknown>; // parsed frontmatter for .md files
@@ -34,13 +36,16 @@ export interface CachedFile {
   dirty?: boolean;
 }
 
-// Read-only previews share the file key so replacing, renaming or evicting a
-// file also updates its preview. IndexedDB can clone a Blob without loading it.
-export type CachedPdf = Pick<CachedFile, "fileId" | "fileName" | "cachedAt" | "md5Checksum" | "modifiedTime"> & {
-  pdfBlob: Blob;
-};
-type StoredFile = CachedFile | CachedPdf;
-export type SyncFile<WithHistory extends boolean> = CachedFile | (WithHistory extends true ? never : CachedPdf);
+export type StoredFile = CachedFile | BlobRecord<CachedFile>;
+
+// Large PDF previews from the previous cache format use a separate Blob field.
+type LegacyPdf = Pick<CachedFile, "fileId" | "fileName" | "cachedAt" | "md5Checksum" | "modifiedTime"> & { pdfBlob: Blob };
+
+function normalizeFile(file: StoredFile | LegacyPdf): StoredFile {
+  if (!("pdfBlob" in file)) return file;
+  const { pdfBlob, ...metadata } = file;
+  return { ...metadata, content: pdfBlob, encoding: "blob", binaryVersion: crypto.randomUUID(), previewOnly: true };
+}
 
 export interface LocalSyncMeta {
   id: "current"; // primary key (fixed key, always 1 record)
@@ -291,7 +296,29 @@ export async function getStoredFile(fileId: string): Promise<StoredFile | undefi
   if (typeof indexedDB === "undefined") return undefined;
   try {
     const db = await getDB();
-    return await txGet<StoredFile>(db, "files", fileId);
+    const file = await txGet<StoredFile | LegacyPdf>(db, "files", fileId);
+    if (!file) return undefined;
+    if ("pdfBlob" in file || file.encoding === "base64") {
+      // Re-read before upgrading so a concurrent edit, rename or deletion wins.
+      const tx = db.transaction("files", "readwrite");
+      const store = tx.objectStore("files");
+      const request = store.get(fileId);
+      return await new Promise<StoredFile | undefined>(resolve => {
+        let current: StoredFile | undefined;
+        request.onsuccess = () => {
+          if (!request.result) return;
+          current = normalizeFile(request.result);
+          try {
+            const upgraded = asBlobRecord<CachedFile>(current);
+            if (upgraded !== request.result) store.put(upgraded);
+            current = upgraded;
+          } catch { /* Leave invalid legacy data for the viewer to recover. */ }
+        };
+        tx.oncomplete = () => resolve(current);
+        tx.onabort = () => resolve(normalizeFile(file));
+      });
+    }
+    return file;
   } catch {
     return undefined;
   }
@@ -299,21 +326,14 @@ export async function getStoredFile(fileId: string): Promise<StoredFile | undefi
 
 export async function getCachedFile(fileId: string): Promise<CachedFile | undefined> {
   const file = await getStoredFile(fileId);
-  if (!file || !("pdfBlob" in file)) return file;
-  // Only legacy single-file callers (e.g. PDF page extraction) need Base64.
-  const { pdfBlob, ...metadata } = file;
-  return { ...metadata, encoding: "base64", content: await fileToBase64(pdfBlob) };
+  return file && asStringRecord<CachedFile>(file);
 }
 
-export async function setCachedPdf(file: CachedPdf): Promise<void> {
-  await txPut(await getDB(), "files", file);
-}
-
-export async function setCachedFile(file: CachedFile): Promise<void> {
+export async function setCachedFile(file: StoredFile): Promise<void> {
   if (typeof indexedDB === "undefined") return;
 
   const db = await getDB();
-  if (!file.fileId.startsWith("new:")) return txPut(db, "files", withFrontmatter(file));
+  if (!file.fileId.startsWith("new:")) return txPut(db, "files", fileForStorage(file));
   // Editors save new snapshots while an upload is pending. Preserve the ID
   // even when a save began before the reservation transaction committed.
   const tx = db.transaction("files", "readwrite");
@@ -322,7 +342,7 @@ export async function setCachedFile(file: CachedFile): Promise<void> {
   return new Promise((resolve, reject) => {
     request.onsuccess = () => {
       const reserved = (request.result as CachedFile | undefined)?.pendingRemoteFileId;
-      files.put(withFrontmatter(reserved ? { ...file, pendingRemoteFileId: reserved } : file));
+      files.put(fileForStorage(reserved ? { ...file, pendingRemoteFileId: reserved } : file));
     };
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? new Error("Draft save aborted"));
@@ -344,7 +364,7 @@ export async function addDriveDraft(file: CachedFile & { fileName: string }, roo
       const meta: CachedRemoteMeta = request.result ?? { id: "current", rootFolderId, files: {}, lastUpdatedAt: now, cachedAt: Date.now() };
       if (meta.rootFolderId && meta.rootFolderId !== rootFolderId) return;
       if (existing.result || Object.values(meta.files).some(entry => entry.name === file.fileName)) return;
-      files.add(withFrontmatter(file));
+      files.add(fileForStorage(file));
       meta.files[file.fileId] = { name: file.fileName, mimeType, md5Checksum: "", createdTime: now, modifiedTime: now };
       remote.put(meta);
       added = true;
@@ -368,7 +388,7 @@ export async function reserveDraftId(fileId: string, proposedId: string): Promis
         files.put(draft);
       }
     };
-    tx.oncomplete = () => resolve(request.result);
+    tx.oncomplete = () => resolve(request.result && asStringRecord<CachedFile>(request.result));
     tx.onabort = () => reject(tx.error ?? new Error("Draft reservation aborted"));
   });
 }
@@ -387,15 +407,15 @@ export async function finishDriveDraft(draft: CachedFile, file: FileSyncMeta & {
   return new Promise((resolve, reject) => {
     let result: "saved" | "changed" | "removed" | "migrated" = "changed";
     localRequest.onsuccess = () => {
-      const current: CachedFile | undefined = source.result;
+      const current: StoredFile | undefined = source.result;
       if (!current || current.pendingRemoteFileId !== file.id) {
         result = target.result ? "migrated" : "removed";
         return;
       }
-      if (current.content !== draft.content || current.fileName !== draft.fileName || current.encoding !== draft.encoding) return;
+      if (!sameCachedContent(current, draft) || current.fileName !== draft.fileName) return;
       const { id, ...entry } = file;
-      files.put(withFrontmatter({
-        fileId: id, fileName: entry.name, content: current.content, encoding: current.encoding,
+      files.put(fileForStorage({
+        ...current, fileId: id, fileName: entry.name, pendingRemoteFileId: undefined,
         md5Checksum: entry.md5Checksum, modifiedTime: entry.modifiedTime, cachedAt: Date.now(),
       }));
       files.delete(draft.fileId);
@@ -419,7 +439,8 @@ export async function finishDriveDraft(draft: CachedFile, file: FileSyncMeta & {
   });
 }
 
-function withFrontmatter(file: CachedFile): CachedFile {
+function fileForStorage(file: StoredFile): StoredFile {
+  if (file.encoding) return asBlobRecord<CachedFile>(file);
   // Frontmatter write hook (§4.2): when a .md file is cached, parse its
   // frontmatter and store it on the same record. Skip if already parsed
   // for this mtime (avoids redundant YAML parsing on cache hits).
@@ -443,10 +464,10 @@ export async function renameCachedFile(
   if (typeof indexedDB === "undefined") return;
   try {
     const db = await getDB();
-    const file = await txGet<StoredFile>(db, "files", fileId);
+    const file = await txGet<StoredFile | LegacyPdf>(db, "files", fileId);
     if (file) {
       file.fileName = newFileName;
-      await txPut(db, "files", file);
+      await txPut(db, "files", fileForStorage(normalizeFile(file)));
     }
     const entry = await txGet<CachedEditHistoryEntry>(
       db,
@@ -483,7 +504,7 @@ export async function saveLocalConflictBackup(
   const id = historyJobId && !backup.encoding
     ? `history:${createdAt}:${historyJobId}:${backup.fileId}`
     : `${createdAt}-${crypto.randomUUID()}`;
-  await txPut(db, "conflictBackups", { ...backup, id, createdAt });
+  await txPut(db, "conflictBackups", asBlobRecord<ConflictBackup>({ ...backup, id, createdAt }));
   return id;
 }
 
@@ -512,7 +533,8 @@ export async function listLocalConflictBackups(): Promise<ConflictBackup[]> {
   if (typeof indexedDB === "undefined") return [];
   try {
     const db = await getDB();
-    const backups = await txGetAll<ConflictBackup>(db, "conflictBackups");
+    const stored = await txGetAll<ConflictBackup | BlobRecord<ConflictBackup>>(db, "conflictBackups");
+    const backups = await Promise.all(stored.map(backup => asStringRecord<ConflictBackup>(backup)));
     return backups.sort((a, b) => b.createdAt - a.createdAt);
   } catch {
     return [];
@@ -525,22 +547,28 @@ export async function deleteLocalConflictBackup(id: string): Promise<void> {
   await txDelete(db, "conflictBackups", id);
 }
 
-export async function getAllCachedFiles(): Promise<CachedFile[]> {
+export async function getAllStoredFiles(): Promise<StoredFile[]> {
   if (typeof indexedDB === "undefined") return [];
   try {
     const db = await getDB();
     // Bulk text searches and Full Push must never materialize or upload previews.
-    const files = await txGetAll<StoredFile>(db, "files");
-    return files.filter((file): file is CachedFile => !("pdfBlob" in file));
+    const files = await txGetAll<StoredFile | LegacyPdf>(db, "files");
+    return files.map(normalizeFile).filter(file => !file.previewOnly);
   } catch {
     return [];
   }
 }
 
+export async function getAllCachedFiles(textOnly = false): Promise<CachedFile[]> {
+  const files = await getAllStoredFiles();
+  if (textOnly) return files.filter((file): file is CachedFile => !file.encoding);
+  return Promise.all(files.map(file => asStringRecord<CachedFile>(file)));
+}
+
 export async function getEncryptedCachedFileIds(): Promise<Set<string>> {
   if (typeof indexedDB === "undefined") return new Set();
   try {
-    const files = await getAllCachedFiles();
+    const files = await getAllCachedFiles(true);
     const encrypted = new Set<string>();
     for (const f of files) {
       if (f.content && isEncryptedFile(f.content)) {
@@ -577,7 +605,7 @@ export async function getPendingNewFiles(): Promise<CachedFile[]> {
     // whole cache also clones every cached image/PDF into memory on phones.
     const tx = db.transaction("files", "readonly");
     const req = tx.objectStore("files").getAll(IDBKeyRange.bound("new:", "new;", false, true));
-    req.onsuccess = () => resolve(req.result as CachedFile[]);
+    req.onsuccess = () => resolve(Promise.all(req.result.map(file => asStringRecord<CachedFile>(file))));
     req.onerror = () => reject(req.error);
     tx.onabort = () => reject(tx.error ?? new Error("IndexedDB transaction aborted"));
   });
@@ -652,11 +680,11 @@ export async function commitConflictResolutions(
         }
         const read = files.get(fileId);
         read.onsuccess = () => {
-          const latest = read.result as CachedFile | undefined;
-          const edited = latest && (latest.content !== snapshot?.content || latest.encoding !== snapshot?.encoding);
+          const latest: StoredFile | undefined = read.result && normalizeFile(read.result);
+          const edited = latest && !sameCachedContent(latest, snapshot);
           if (keepLocal && replacement?.fileId === fileId) {
             // Like applyPushedFileMetadata, keep edits made during the upload dirty.
-            if (merged && latest && !edited) files.put(withFrontmatter(replacement));
+            if (merged && latest && !edited) files.put(fileForStorage(replacement));
             else if (latest) files.put({ ...latest, md5Checksum: replacement.md5Checksum,
               modifiedTime: replacement.modifiedTime, cachedAt: replacement.cachedAt });
             if (!edited && latest) history.delete(fileId);
@@ -670,7 +698,7 @@ export async function commitConflictResolutions(
             });
           }
           if (replacement?.fileId !== fileId) files.delete(fileId);
-          if (replacement) files.put(withFrontmatter(replacement));
+          if (replacement) files.put(fileForStorage(replacement));
           history.delete(fileId);
         };
       }
@@ -813,9 +841,9 @@ export async function deleteEditHistoryEntry(fileId: string): Promise<void> {
 
 // Read only requested records in one snapshot. Pull needs just checksums,
 // so avoid retaining all the cached file bodies for a large download.
-export async function readSyncFiles<T, WithHistory extends boolean = false>(
-  ids: Iterable<string>, select: (file: SyncFile<WithHistory>, history?: CachedEditHistoryEntry) => T,
-  includeHistory?: WithHistory,
+export async function readSyncFiles<T>(
+  ids: Iterable<string>, select: (file: StoredFile, history?: CachedEditHistoryEntry) => T,
+  includeHistory = false,
 ): Promise<Map<string, T>> {
   const results = new Map<string, T>();
   const keys = [...new Set(ids)];
@@ -831,14 +859,17 @@ export async function readSyncFiles<T, WithHistory extends boolean = false>(
       // Requests are processed in order, so both results are ready here.
       (history ?? file).onsuccess = () => {
         // Previews participate in checksum reads, never in editable push batches.
-        if (!file.result || (includeHistory && "pdfBlob" in file.result)) return;
-        results.set(id, select(file.result, history?.result));
+        if (!file.result) return;
+        const stored = normalizeFile(file.result);
+        if (includeHistory && stored.previewOnly) return;
+        results.set(id, select(stored, history?.result));
       };
     }
   });
 }
 
 type PushCompletion = {
+  binaryVersion?: string;
   fileId: string;
   content: string;
   // A reverted file only needs its dirty marker cleared.
@@ -881,14 +912,14 @@ export async function applyPushBatch(
         sync.put(meta);
       };
     }
-    for (const { fileId, content, metadata } of changes) {
+    for (const { fileId, content, metadata, binaryVersion } of changes) {
       const request = files.get(fileId);
       request.onsuccess = () => {
-        const cached = request.result as CachedFile | undefined;
+        const cached = request.result as StoredFile | undefined;
         if (!cached) return;
-        if (metadata) files.put({ ...cached, md5Checksum: metadata.md5Checksum,
-          modifiedTime: metadata.modifiedTime, cachedAt: Date.now() });
-        if (cached.content === content) {
+        if (metadata) files.put(fileForStorage({ ...cached, md5Checksum: metadata.md5Checksum,
+          modifiedTime: metadata.modifiedTime, cachedAt: Date.now() }));
+        if (cached.encoding === "blob" ? cached.binaryVersion === binaryVersion : cached.content === content) {
           matched.add(fileId);
           history.delete(fileId);
         }
@@ -943,14 +974,14 @@ export async function commitIncrementalPull(changes: PullChange[], pending: Pend
               delete meta.files[fileId];
             } else {
               if (deletion.result) deletions.delete(fileId);
-              if (change.action === "replace") files.put(withFrontmatter(change.file));
+              if (change.action === "replace") files.put(fileForStorage(change.file));
               if (change.action === "evict") files.delete(fileId);
               if (change.action === "rename") {
                 const read = files.get(fileId);
                 read.onsuccess = () => {
                   const name = change.entry.name;
                   if (read.result && name && read.result.fileName !== name) {
-                    files.put(withFrontmatter({ ...read.result, fileName: name }));
+                    files.put(fileForStorage({ ...normalizeFile(read.result), fileName: name }));
                   }
                 };
               }

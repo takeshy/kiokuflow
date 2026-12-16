@@ -6,7 +6,7 @@
 
 import {
   getCachedFile,
-  activeProjectMountParam,
+  getStoredFile,
   setCachedFile,
   getCachedRemoteMeta,
   setCachedRemoteMeta,
@@ -22,8 +22,8 @@ import {
   type CachedRemoteMeta,
 } from "./indexeddb-cache";
 import { saveLocalEdit, addCommitBoundary } from "./edit-history-local";
-import { base64Encode } from "~/utils/base64";
-import { fetchDriveFileDirect } from "./drive-download";
+import { fileToBase64 } from "~/utils/file-bytes";
+import { readFileBlobLocal } from "./media-cache";
 import type { ExecutionContext } from "~/engine/types";
 import { replaceVariables } from "~/engine/handlers/utils";
 
@@ -154,33 +154,7 @@ export async function readFileLocal(fileId: string): Promise<string> {
 
 /** Read file as base64 from IndexedDB cache, with server fallback */
 export async function readFileBinaryLocal(fileId: string): Promise<string> {
-  const cached = await getCachedFile(fileId);
-  if (cached) {
-    if (cached.encoding === "base64") return cached.content;
-    const encoder = new TextEncoder();
-    return base64Encode(encoder.encode(cached.content));
-  }
-
-  // Project mounts use GCS paths; Drive file IDs can be fetched directly.
-  const res = activeProjectMountParam()
-    ? await fetch(`/api/drive/files?action=raw&fileId=${encodeURIComponent(fileId)}`)
-    : await fetchDriveFileDirect(fileId);
-  if (!res.ok) throw new Error(`File not found: ${fileId}`);
-  const arrayBuffer = await res.arrayBuffer();
-  const b64 = base64Encode(new Uint8Array(arrayBuffer));
-
-  const meta = await getCachedRemoteMeta();
-  const fileMeta = meta?.files[fileId];
-  await setCachedFile({
-    fileId,
-    content: b64,
-    md5Checksum: fileMeta?.md5Checksum ?? "",
-    modifiedTime: fileMeta?.modifiedTime ?? "",
-    cachedAt: Date.now(),
-    fileName: fileMeta?.name,
-    encoding: "base64",
-  });
-  return b64;
+  return fileToBase64(await readFileBlobLocal(fileId));
 }
 
 // ---------------------------------------------------------------------------
@@ -214,8 +188,8 @@ export async function searchFilesLocal(
 
     // Content match
     if (searchContent) {
-      const cached = await getCachedFile(fileId);
-      if (cached?.content && cached.content.toLowerCase().includes(lowerQuery)) {
+      const cached = await getStoredFile(fileId);
+      if (cached && !cached.encoding && cached.content.toLowerCase().includes(lowerQuery)) {
         results.push({ id: fileId, name: entry.name, mimeType: entry.mimeType, modifiedTime: entry.modifiedTime });
       }
     }

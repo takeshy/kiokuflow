@@ -730,7 +730,7 @@ function IDEContent({
     if (!rootFolderMismatch) return;
     setMismatchMigrating(true);
     try {
-      const cachedFiles = await getAllCachedFiles();
+      const cachedFiles = await getAllCachedFiles(true);
       // Only migrate text files (skip binary/base64 files)
       const textFiles = cachedFiles
         .filter((f) => !f.encoding && !f.fileId.startsWith("new:"))

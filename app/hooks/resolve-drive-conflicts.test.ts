@@ -140,7 +140,7 @@ test("a blocked receipt does not hold sync, and cleans up only its own confirmed
     }
     const results = ids.map(fileId => ({
       fileId, ok: true, file: { fileId, fileName: fileId + ".md", ...entry(fileId) },
-      backup: { fileId, fileName: fileId + ".md", content: "old-" + fileId,
+      backup: { fileId, fileName: fileId + ".md", content: fileId === "image" ? btoa("old-image") : "old-" + fileId,
         encoding: fileId === "image" ? "base64" : undefined },
     }));
     const files = Object.fromEntries(ids.map(id => [id, entry(id)]));
@@ -159,7 +159,7 @@ test("a blocked receipt does not hold sync, and cleans up only its own confirmed
   assert.ok(!after.some(b => b.id === temporary.id));
   assert.ok(after.some(b => b.id === other));
   assert.ok(after.some(b => b.content === "old-retain"));
-  assert.ok(after.some(b => b.content === "old-image"));
+  assert.ok(after.some(b => b.encoding === "base64" && atob(b.content) === "old-image"));
 });
 
 test("reopening retries interrupted confirmations and never guesses success", async t => {

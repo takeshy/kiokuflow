@@ -1,11 +1,7 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
 import { TextLayer } from "pdfjs-dist";
 import { PdfPageLayout } from "./pdfPageLayout";
-
-interface PdfPosition {
-  page: number;
-  offset: number;
-}
+import type { PdfPosition, PdfReadingPosition } from "./pdfReadingPosition";
 
 interface Slot {
   wrapper: HTMLDivElement;
@@ -35,6 +31,7 @@ export class PdfPageWindow {
   private closed = false;
   private current = 1;
   private navigation = 0;
+  private initialPosition?: PdfPosition;
 
   constructor(
     private container: HTMLElement,
@@ -43,7 +40,9 @@ export class PdfPageWindow {
     private zoom: number,
     private rendered: (page: number, layer: HTMLElement) => void,
     private pageChanged: (page: number) => void,
+    private reading?: PdfReadingPosition,
   ) {
+    this.initialPosition = reading?.restore(doc.numPages);
     this.widest = base.width;
     this.scale = this.fitScale();
     this.layout = new PdfPageLayout(doc.numPages, base.height / base.width, base.width * this.scale);
@@ -52,7 +51,11 @@ export class PdfPageWindow {
     this.positionPages();
     this.resize = new ResizeObserver(this.schedule);
     this.resize.observe(container);
-    container.addEventListener("scroll", this.schedule, { passive: true });
+    container.addEventListener("scroll", this.onScroll, { passive: true });
+    if (reading) {
+      window.addEventListener("pagehide", reading.flush);
+      document.addEventListener("visibilitychange", this.onVisibilityChange);
+    }
     this.schedule();
   }
 
@@ -95,8 +98,11 @@ export class PdfPageWindow {
   async goTo(page: number) {
     if (!Number.isInteger(page) || page < 1 || page > this.pageCount || this.closed) return null;
     const navigation = ++this.navigation;
+    // Explicit navigation (including a memo link) takes precedence over resume.
+    this.initialPosition = undefined;
     this.container.scrollTop = this.scrollTopFor({ page, offset: 0 });
     this.update();
+    this.recordPosition();
     // A resize can replace the slot while its text is rendering.
     let slot = this.slots.get(page);
     while (slot) {
@@ -132,6 +138,20 @@ export class PdfPageWindow {
     slot.finish();
   }
 
+  private recordPosition() {
+    if (!this.reading || this.initialPosition || !this.container.clientHeight || !this.container.clientWidth) return;
+    this.reading.record(this.position());
+  }
+
+  private onScroll = () => {
+    this.recordPosition();
+    this.schedule();
+  };
+
+  private onVisibilityChange = () => {
+    if (document.hidden) this.reading?.flush();
+  };
+
   private schedule = () => {
     if (this.frame || this.closed) return;
     this.frame = requestAnimationFrame(() => {
@@ -150,6 +170,13 @@ export class PdfPageWindow {
       this.layout.width = this.base.width * scale;
       this.positionPages();
       this.container.scrollTop = this.scrollTopFor(position);
+    }
+
+    // A dashboard can mount hidden. Restore once its dimensions are known,
+    // before deciding which pages to render.
+    if (this.initialPosition) {
+      this.container.scrollTop = this.scrollTopFor(this.initialPosition);
+      this.initialPosition = undefined;
     }
 
     const y = this.container.scrollTop - PADDING;
@@ -242,7 +269,12 @@ export class PdfPageWindow {
   destroy() {
     this.closed = true;
     this.resize.disconnect();
-    this.container.removeEventListener("scroll", this.schedule);
+    this.container.removeEventListener("scroll", this.onScroll);
+    if (this.reading) {
+      window.removeEventListener("pagehide", this.reading.flush);
+      document.removeEventListener("visibilitychange", this.onVisibilityChange);
+      this.reading.flush();
+    }
     cancelAnimationFrame(this.frame);
     this.slots.forEach((slot, number) => this.release(slot, number));
     this.track.remove();

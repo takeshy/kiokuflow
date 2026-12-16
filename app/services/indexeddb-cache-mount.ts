@@ -7,16 +7,17 @@
  * ./indexeddb-cache — the mount-aware dispatcher.
  */
 
+import { asStringRecord } from "./binary-cache";
 import { isEncryptedFile } from "./crypto-core";
 import { getActiveProjectSelection } from "./active-project";
 import {
   deleteCachedObject,
   deleteEditHistory,
   deleteLocalSyncEntry,
-  getCachedObject,
+  getStoredObject,
   getEditHistory,
   getRemoteSyncSnapshot,
-  listCachedObjectsForMount,
+  listStoredObjectsForMount,
   listEditHistoryForMount,
   listLocalSyncEntriesForMount,
   objectPathForCachedFile,
@@ -30,11 +31,12 @@ import {
   deletePendingStorageDeletion,
   listLocalConflictBackups as listStorageConflictBackups,
   deleteLocalConflictBackup as deleteStorageConflictBackup,
-  type CachedObject,
+  type StoredObject,
 } from "./storage-cache";
 import type {
   CachedEditHistoryEntry,
   CachedFile,
+  StoredFile,
   CachedFileTree,
   CachedRemoteMeta,
   CachedTreeNode,
@@ -118,7 +120,7 @@ function fileNameFromPath(path: string): string {
   return path.split("/").filter(Boolean).pop() || path;
 }
 
-function addTreeFile(root: CachedTreeNode[], file: CachedFile): void {
+function addTreeFile(root: CachedTreeNode[], file: StoredFile): void {
   const path = file.fileName || file.fileId;
   const parts = path.split("/").filter(Boolean);
   if (parts.length === 0) return;
@@ -147,27 +149,29 @@ function addTreeFile(root: CachedTreeNode[], file: CachedFile): void {
   children.push({
     id: file.fileId,
     name,
-    mimeType: file.encoding === "base64" ? "application/octet-stream" : "text/plain",
+    mimeType: file.contentType || (file.encoding ? "application/octet-stream" : "text/plain"),
     isFolder: false,
     modifiedTime: file.modifiedTime,
   });
 }
 
-function cachedFileFromObject(obj: CachedObject): CachedFile {
+function cachedFileFromObject(obj: StoredObject): StoredFile {
   const modifiedTime = isoFromUpdatedAt(obj.cachedAt);
-  const base: CachedFile = {
+  const metadata = {
     fileId: obj.relativePath,
-    content: obj.content,
     rawContentBase64: obj.rawContentBase64,
     md5Checksum: obj.md5Hash,
     modifiedTime,
     cachedAt: obj.cachedAt,
     fileName: obj.relativePath,
-    encoding: obj.encoding === "base64" ? "base64" : undefined,
     contentType: obj.contentType,
     revision: obj.revision,
     dirty: obj.dirty === true,
   };
+  if (obj.encoding === "blob") {
+    return { ...metadata, encoding: "blob", content: obj.content, binaryVersion: obj.binaryVersion };
+  }
+  const base: CachedFile = { ...metadata, content: obj.content, encoding: obj.encoding === "base64" ? "base64" : undefined };
   if (isMarkdownFile(base.fileName)) {
     const mtimeMs = new Date(modifiedTime).getTime();
     return { ...base, frontmatter: parseFrontmatter(base.content), fmParsedMtime: mtimeMs };
@@ -199,45 +203,43 @@ function contentTypeFromPath(path: string): string {
   return (extension && known[extension]) || "text/plain";
 }
 
-function objectFromCachedFile(
-  mountKey: string,
-  file: CachedFile,
-  existing?: CachedObject,
-): CachedObject {
+function objectFromCachedFile(mountKey: string, file: StoredFile, existing?: StoredObject): StoredObject {
   const relativePath = file.fileName || file.fileId;
-  return {
-    mountKey,
-    objectPath: objectPathForCachedFile(mountKey, file.fileId),
-    relativePath,
-    content: file.content,
-    // Last-synced text: a clean write IS the synced text; a dirty write keeps
-    // the previous one so a later revert can still be detected.
-    syncedContent: file.dirty === false ? file.content : existing?.syncedContent,
-    rawContentBase64: file.rawContentBase64,
-    encoding: file.encoding === "base64" ? "base64" : "utf-8",
-    contentType:
-      file.contentType ??
-      existing?.contentType ??
-      (file.encoding === "base64" ? "application/octet-stream" : contentTypeFromPath(relativePath)),
+  const metadata = {
+    mountKey, objectPath: objectPathForCachedFile(mountKey, file.fileId), relativePath,
+    contentType: file.contentType ?? existing?.contentType ?? (file.encoding ? "application/octet-stream" : contentTypeFromPath(relativePath)),
     md5Hash: file.md5Checksum || existing?.md5Hash || "",
     revision: file.revision ?? existing?.revision ?? "0",
     cachedAt: file.cachedAt || Date.now(),
     dirty: file.dirty ?? true,
   };
+  if (file.encoding === "blob") {
+    return { ...metadata, encoding: "blob", content: file.content, binaryVersion: file.binaryVersion };
+  }
+  return {
+    ...metadata, content: file.content, encoding: file.encoding ?? "utf-8",
+    rawContentBase64: file.rawContentBase64,
+    syncedContent: file.dirty === false ? file.content : existing?.syncedContent,
+  };
 }
 
 export async function getCachedFile(fileId: string): Promise<CachedFile | undefined> {
+  const file = await getStoredFile(fileId);
+  return file && asStringRecord<CachedFile>(file);
+}
+
+export async function getStoredFile(fileId: string): Promise<StoredFile | undefined> {
   const mountKey = activeProjectMountKey();
   if (!mountKey) return undefined;
-  const obj = await getCachedObject(mountKey, objectPathForCachedFile(mountKey, fileId));
+  const obj = await getStoredObject(mountKey, objectPathForCachedFile(mountKey, fileId));
   return obj ? cachedFileFromObject(obj) : undefined;
 }
 
-export async function setCachedFile(file: CachedFile): Promise<void> {
+export async function setCachedFile(file: StoredFile): Promise<void> {
   const mountKey = activeProjectMountKey();
   if (!mountKey) throw new Error("No active project selected");
   const objectPath = objectPathForCachedFile(mountKey, file.fileId);
-  const existing = await getCachedObject(mountKey, objectPath);
+  const existing = await getStoredObject(mountKey, objectPath);
   const object = objectFromCachedFile(mountKey, file, existing);
   await setCachedObject(object);
   // A clean record represents content confirmed from storage. Seed the sync
@@ -258,7 +260,7 @@ export async function setCachedFile(file: CachedFile): Promise<void> {
 export async function renameCachedFile(fileId: string, newFileName: string): Promise<void> {
   const mountKey = activeProjectMountKey();
   if (!mountKey) return;
-  const cached = await getCachedFile(fileId);
+  const cached = await getStoredFile(fileId);
   if (!cached) return;
   // On a project mount the path IS the identity, so a rename MOVES the cache
   // record to a new key. Writing the new name under the old key would leave
@@ -291,23 +293,30 @@ export async function deleteCachedFile(fileId: string): Promise<void> {
   await deleteEditHistory(mountKey, fileId).catch(() => {});
 }
 
-export async function getAllCachedFiles(): Promise<CachedFile[]> {
+export async function getAllCachedFiles(textOnly = false): Promise<CachedFile[]> {
+  const files = await getAllStoredFiles();
+  if (textOnly) return files.filter((file): file is CachedFile => !file.encoding);
+  return Promise.all(files.map(file => asStringRecord<CachedFile>(file)));
+}
+
+export async function getAllStoredFiles(): Promise<StoredFile[]> {
   const mountKey = activeProjectMountKey();
   if (!mountKey) return [];
-  return (await listCachedObjectsForMount(mountKey)).map(cachedFileFromObject);
+  return (await listStoredObjectsForMount(mountKey)).map(cachedFileFromObject);
 }
 
 export async function getEncryptedCachedFileIds(): Promise<Set<string>> {
-  const files = await getAllCachedFiles();
+  const files = await getAllCachedFiles(true);
   return new Set(files.filter((file) => isEncryptedFile(file.content)).map((file) => file.fileId));
 }
 
 export async function getAllCachedFileIds(): Promise<Set<string>> {
-  return new Set((await getAllCachedFiles()).map((file) => file.fileId));
+  return new Set((await getAllStoredFiles()).map((file) => file.fileId));
 }
 
 export async function getPendingNewFiles(): Promise<CachedFile[]> {
-  return (await getAllCachedFiles()).filter((file) => file.fileId.startsWith("new:"));
+  const drafts = (await getAllStoredFiles()).filter((file) => file.fileId.startsWith("new:"));
+  return Promise.all(drafts.map(file => asStringRecord<CachedFile>(file)));
 }
 
 export async function getLocalSyncMeta(): Promise<LocalSyncMeta | undefined> {
@@ -420,7 +429,7 @@ export async function clearAllEditHistory(): Promise<void> {
 }
 
 export async function getCachedFileTree(): Promise<CachedFileTree | undefined> {
-  const files = await getAllCachedFiles();
+  const files = await getAllStoredFiles();
   if (files.length === 0) return undefined;
   const items: CachedTreeNode[] = [];
   for (const file of files) addTreeFile(items, file);

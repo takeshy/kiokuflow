@@ -352,6 +352,7 @@ export default function FileWidget({
         <Suspense fallback={<LoadingSpinner />}>
           <LazyPdfViewer
             ref={pdfRef}
+            fileId={fileId}
             data={bytes}
             title={filePath}
             scalePercent={viewFontScale}
