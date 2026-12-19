@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from "pdfjs-dist";
-import { TextLayer } from "pdfjs-dist";
+import { OPS, TextLayer } from "pdfjs-dist";
+import { alignPdfText, createTextMeasure, fitTextWidths, needsGlyphWidths } from "./pdfTextLayout";
 import { PdfPageLayout } from "./pdfPageLayout";
 import type { PdfPosition, PdfReadingPosition } from "./pdfReadingPosition";
 
@@ -250,19 +251,36 @@ export class PdfPageWindow {
       8192 / Math.max(viewport.width, viewport.height));
     slot.canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
     slot.canvas.height = Math.max(1, Math.floor(viewport.height * dpr));
+    const sx = slot.canvas.width / viewport.width;
+    const sy = slot.canvas.height / viewport.height;
     slot.renderTask = page.render({
       canvas: slot.canvas, viewport,
-      transform: dpr === 1 ? undefined : [dpr, 0, 0, dpr, 0, 0],
+      transform: [sx, 0, 0, sy, 0, 0],
     });
     await slot.renderTask.promise;
     if (this.slots.get(number) !== slot) return;
     const layer = document.createElement("div");
     layer.className = "textLayer";
-    slot.text = new TextLayer({ textContentSource: page.streamTextContent(), container: layer, viewport });
+    let content = await page.getTextContent();
+    if (this.slots.get(number) !== slot) return;
+    if (needsGlyphWidths(content)) {
+      const ops = await page.getOperatorList().catch(() => null);
+      if (this.slots.get(number) !== slot) return;
+      const ctx = document.createElement("canvas").getContext("2d");
+      if (ops && ctx) content = alignPdfText(content, ops, OPS.showText, createTextMeasure(ctx));
+    }
+    slot.text = new TextLayer({ textContentSource: content, container: layer, viewport });
+    // TextLayer rounds down to whole CSS pixels, but the canvas fills the
+    // fractional viewport. Match it before applying the page rotation.
+    const sideways = viewport.rotation % 180 !== 0;
+    layer.style.width = `${sideways ? viewport.height : viewport.width}px`;
+    layer.style.height = `${sideways ? viewport.width : viewport.height}px`;
     await slot.text.render();
     if (this.slots.get(number) !== slot) return;
     slot.layer = layer;
     slot.wrapper.append(layer);
+    const minSize = Number(layer.style.getPropertyValue("--min-font-size")) || 1;
+    fitTextWidths(content, slot.text.textDivs, viewport.scale * viewport.userUnit * minSize);
     this.rendered(number, layer);
   }
 
