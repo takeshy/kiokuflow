@@ -2,6 +2,7 @@ import { useState, memo } from "react";
 import ReactMarkdown from "react-markdown";
 import { ChevronDown, ChevronRight, Download, HardDrive, Loader2, Check, Paperclip, FileText, Wrench, BookOpen, Globe, Plug, Music, FolderOpen, Sparkles } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
+import { OntologyCards } from "./ontology/OntologyResult";
 import type { Message, Attachment, GeneratedImage, ToolCall, ToolResult, StreamChunkUsage, WebSearchSource } from "~/types/chat";
 import { useI18n } from "~/i18n/context";
 import { useSkills } from "~/contexts/SkillContext";
@@ -625,6 +626,10 @@ export const MessageBubble = memo(function MessageBubble({ message, isStreaming 
               toolResults={message.toolResults}
               mcpServerIds={mcpServerIds}
             />
+          )}
+
+          {!isUser && message.toolCalls && message.toolResults && (
+            <OntologyCards calls={message.toolCalls} results={message.toolResults} />
           )}
 
           {/* RAG activity uses the same visual language as function tools. */}

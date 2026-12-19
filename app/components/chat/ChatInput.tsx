@@ -941,7 +941,7 @@ export const ChatInput = forwardRef<ChatInputHandle, ChatInputProps>(function Ch
         )}
 
         {/* OKF bundle selector row */}
-        {onToggleOkfBundle && okfBundles.length > 0 && (
+        {onToggleOkfBundle && (
           <OkfSelector
             bundles={okfBundles}
             activeBundleIds={activeOkfBundleIds}

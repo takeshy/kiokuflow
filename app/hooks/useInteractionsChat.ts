@@ -28,6 +28,7 @@ import type { Message, StreamChunk, StreamChunkUsage, ToolCall } from "~/types/c
 import { isDriveToolMediaResult } from "~/services/gemini-chat-core";
 import type { LocalChatCallbacks } from "./useLocalChat";
 import { executeSkillWorkflowTool, type SkillWorkflowEntry } from "./skillWorkflowTool";
+import { isOntologyToolName, runOntologyTool, ONTOLOGY_TOOLS } from "~/services/ontology-tools";
 import { buildOkfDocumentTool, executeReadOkfDocumentTool } from "./okfDocumentTool";
 import { getWorkflowNodeSpec } from "~/engine/workflowSpec";
 import { executeTimelineTool, TIMELINE_TOOL_DEFINITIONS } from "~/services/system-timeline";
@@ -169,6 +170,7 @@ function buildToolDispatcher(
     args: Record<string, unknown>,
   ): Promise<unknown> => {
     if (abortSignal?.aborted) throw new Error("Aborted");
+    if (callbacks?.ontology && isOntologyToolName(name)) return runOntologyTool(name, args, callbacks.ontology);
     if (name === EXTERNAL_SEARCH_TOOL.name && callbacks?.onWebSearch) return callbacks.onWebSearch(args.query);
 
     if (planApprovalPending && (name === "create_drive_file" || name === "update_drive_file")) {
@@ -424,6 +426,7 @@ export async function* executeInteractionsChat(
   const extraToolDefinitions: ToolDefinition[] = [];
   if (callbacks?.onWebSearch) extraToolDefinitions.push(EXTERNAL_SEARCH_TOOL);
   extraToolDefinitions.push(...buildOkfDocumentTool(activeOkfBundleIds));
+  if (callbacks?.ontology) extraToolDefinitions.push(...ONTOLOGY_TOOLS);
   extraToolDefinitions.push(...TIMELINE_TOOL_DEFINITIONS.filter(tool => driveToolMode !== "readOnly" || isReadOnlyDriveTool(tool.name)));
   extraToolDefinitions.push(EXECUTE_JAVASCRIPT_TOOL);
   extraToolDefinitions.push({

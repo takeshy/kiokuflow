@@ -1,5 +1,9 @@
 # Update Log
 
+## 2026-12-20
+
+* [Ontologies](features/ontology.md) are available under Knowledge in chat. Run saved tests locally, review AI drafts, and classify facts with standalone notes or active OKF bundles.
+
 ## 2026-12-16
 
 * Cached PDFs reopen at the last reading position in the editor, dashboard file widget and dashboard preview. Positions are saved in this browser.

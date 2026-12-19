@@ -78,6 +78,8 @@ Add an **AI Decision** (`decision`) node to evaluate text as true/false, a score
 
 
 
+**Ontologies** — In chat, open **Knowledge + → Try the member discount example** and choose **Run locally** to check five cases without an API key. Save the [example](docs/examples/member-discount.md) to use it in chat, or select an OKF bundle containing `ontology.md`. [Learn how to create and test rules](docs/features/ontology.md).
+
 **Knowledge & skills** — OKF bundles in chat, AI-authored bundles, and one-click external skills.
 
 

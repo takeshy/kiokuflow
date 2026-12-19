@@ -33,6 +33,7 @@ import {
   Link2,
   Search,
   MoreHorizontal,
+  Network,
   Database,
 } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
@@ -53,6 +54,8 @@ import {
 } from "~/services/indexeddb-cache";
 import { isEncryptedFile } from "~/services/crypto-core";
 import { cryptoCache } from "~/services/crypto-cache";
+import { isOntologyCandidate } from "~/services/chat-file-paths";
+import type { OntologyFileAction } from "~/services/ontology-files";
 import { canDownloadCachedFile } from "~/services/file-download-cache";
 import { downloadFolderZip } from "~/services/folder-download";
 import { downloadBlob, downloadDriveFileDirect } from "~/services/drive-download";
@@ -89,6 +92,8 @@ interface DriveFileTreeProps {
   onSelectFile: (fileId: string, fileName: string, mimeType: string) => void;
   activeFileId: string | null;
   encryptionEnabled: boolean;
+  onOntologyAction?: OntologyFileAction;
+  secretFolder?: string;
   onFileListChange?: (items: FileListItem[]) => void;
   onSearchOpen?: () => void;
   showManagementFolders?: boolean;
@@ -142,6 +147,8 @@ export function DriveFileTree({
   onSelectFile,
   activeFileId,
   encryptionEnabled,
+  onOntologyAction,
+  secretFolder,
   onFileListChange,
   onSearchOpen,
   showManagementFolders,
@@ -810,6 +817,20 @@ export function DriveFileTree({
           },
         });
 
+        const path = findFullFileName(item.id, treeItems, "") ?? item.name;
+        if (onOntologyAction && !encryptedFiles.has(item.id) && isOntologyCandidate(path, secretFolder)) {
+          const file = { fileId: item.id, path };
+          items.push({
+            label: t("ontology.files"),
+            icon: <Network size={ICON.MD} />,
+            children: [
+              { label: t("ontology.use"), onClick: () => onOntologyAction(file, "use") },
+              { label: t("ontology.test"), onClick: () => onOntologyAction(file, "test") },
+              { label: t("ontology.generate"), onClick: () => onOntologyAction(file, "generate") },
+            ],
+          });
+        }
+
         // Operations that require a real Drive file ID — hide for new: files
         if (!isNewFile) {
           if (canConvertToPdf(item.name, item.mimeType)) {
@@ -942,7 +963,7 @@ export function DriveFileTree({
 
       return items;
     },
-    [handleDelete, handleDuplicate, handleEncrypt, handleClearCache, handlePublish, handleUnpublish, handleCopyLink, handleConvertMarkdownToPdf, handleConvertMarkdownToHtml, importMenuItems, remoteMeta, cachedFiles, encryptedFiles, t, treeItems, cacheFilesByIds]
+    [handleDelete, handleDuplicate, handleEncrypt, handleClearCache, handlePublish, handleUnpublish, handleCopyLink, handleConvertMarkdownToPdf, handleConvertMarkdownToHtml, importMenuItems, remoteMeta, cachedFiles, encryptedFiles, t, treeItems, cacheFilesByIds, onOntologyAction, secretFolder]
   );
 
   const renderItem = (item: CachedTreeNode, depth: number, parentId: string) => {

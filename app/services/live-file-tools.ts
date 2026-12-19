@@ -1,3 +1,5 @@
+import { isPrivateChatPath as isLivePrivatePath } from "./chat-file-paths";
+export { isLivePrivatePath };
 import { assertMarkdownDraftsSaved } from "./open-markdown-drafts";
 import { isSyncExcludedPath } from "./sync-client-utils";
 import { hasPendingCacheSave } from "./cache-save-queue";
@@ -25,13 +27,6 @@ export interface LiveRagSelection { name: string; setting: RagSetting; topK: num
 const MAX_TEXT = 24_000;
 const MAX_BYTES = 20 * 1024 * 1024;
 
-export function isLivePrivatePath(path: string, secretFolder = "Secrets") {
-  const name = path.replace(/^\/+/, "");
-  const secrets = secretFolder.replace(/^\/+|\/+$/g, "") || "Secrets";
-  return name.split("/").some(part => part.startsWith(".") || part === "..")
-    || /^(settings\.json|_?encrypted-auth\.json|_sync-meta\.json)$/i.test(name)
-    || /\.encrypted$/i.test(name) || name === secrets || name.startsWith(`${secrets}/`);
-}
 function positive(value: unknown, fallback: number) {
   if (value === undefined) return fallback;
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new Error("Page and line numbers must be positive integers.");

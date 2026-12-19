@@ -90,6 +90,38 @@ for (const path of ["openai", "interactions", "personalVertex", "project"] as co
   const tools: { name?: string; type?: string }[] = JSON.parse(requests[0]).tools ?? JSON.parse(requests[0]).extraToolDefinitions;
   assert.equal(tools.some(tool => tool.name === "web_search"), path !== "project");
   assert.equal(tools.some(tool => tool.type === "web_search"), false);
+  assert.equal(tools.some(tool => tool.name === "validate_ontology"), false);
   assert.equal(searches, path === "project" ? 0 : 1);
   if (path !== "project") assert.match(requests[1], /cloudy/);
 });
+
+for (const path of ["openai", "interactions", "personalVertex", "project"] as const) {
+  test(path + " delegates ontology validation and returns the draft to the model with Drive tools off", async t => {
+    const { startChatStream } = await import("./chat-dispatch");
+    const requests: string[] = [];
+    const call = {
+      id: "draft", name: "validate_ontology",
+      args: { ontology: JSON.stringify({ format: "onto-schema/1", prefix: "https://example.org/shop#", concepts: { Order: {} } }) },
+    };
+    t.mock.method(globalThis, "fetch", async (_url: string, init: RequestInit) => {
+      requests.push(String(init.body));
+      const first = requests.length === 1;
+      const event = path === "openai"
+        ? { type: "response.completed", response: { output: first ? [{ type: "function_call", call_id: call.id, name: call.name, arguments: JSON.stringify(call.args) }] : [] } }
+        : first ? { type: "requires_action", pendingToolCalls: [call], interactionId: "turn" } : { type: "done" };
+      return new Response("data: " + JSON.stringify(event) + "\n\n");
+    });
+    const stream = startChatStream({
+      settings: { ...configured, apiPlan: "paid", usePersonalVertex: path === "personalVertex" },
+      projectSelection: path === "project" ? { projectId: "org", orgId: "test", allowedModels: [] } : null,
+      apiKey: null, model: path === "openai" ? "gpt-6.1-sol" : "gemini-3.8-flash",
+      canUseProxy: true, messages: [{ role: "user", content: "validate", timestamp: 1 }],
+      driveToolMode: "none", mcpServerIds: [],
+    }, { ontology: { activeBundleIds: [], loadOntology: async () => null, lang: "en" } });
+    for await (const chunk of stream) assert.notEqual(chunk.type, "error", chunk.error);
+    const tools: { name: string }[] = JSON.parse(requests[0]).tools ?? JSON.parse(requests[0]).extraToolDefinitions;
+    assert.deepEqual(tools.map(tool => tool.name).filter(name => name?.includes("ontology")),
+      ["describe_ontology", "classify_with_ontology", "validate_ontology"]);
+    assert.match(requests[1], /type: Ontology/);
+  });
+}

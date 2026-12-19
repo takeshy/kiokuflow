@@ -1556,6 +1556,74 @@ export interface TranslationStrings {
   "settings.general.showManagementFolders": string;
   "settings.general.showManagementFoldersDescription": string;
   "skills.selector.title": string;
+  "ontology.knowledge": string;
+  "ontology.all": string;
+  "ontology.files": string;
+  "ontology.pick": string;
+  "ontology.create": string;
+  "ontology.generate": string;
+  "ontology.prompt": string;
+  "ontology.use": string;
+  "ontology.inUse": string;
+  "ontology.validate": string;
+  "ontology.test": string;
+  "ontology.graph": string;
+  "ontology.whole": string;
+  "ontology.editComments": string;
+  "ontology.saveComments": string;
+  "ontology.applyComments": string;
+  "ontology.cancelComments": string;
+  "ontology.changed": string;
+  "ontology.facts": string;
+  "ontology.local": string;
+  "ontology.loaded": string;
+  "ontology.reset": string;
+  "ontology.saveTest": string;
+  "ontology.matched": string;
+  "ontology.target": string;
+  "ontology.expected": string;
+  "ontology.actual": string;
+  "ontology.pass": string;
+  "ontology.fail": string;
+  "ontology.details": string;
+  "ontology.intersection": string;
+  "ontology.union": string;
+  "ontology.not": string;
+  "ontology.necessary": string;
+  "ontology.excludes": string;
+  "ontology.some": string;
+  "ontology.every": string;
+  "ontology.count": string;
+  "ontology.length": string;
+  "ontology.narrower": string;
+  "ontology.run": string;
+  "ontology.open": string;
+  "ontology.valid": string;
+  "ontology.invalid": string;
+  "ontology.path": string;
+  "ontology.save": string;
+  "ontology.badPath": string;
+  "ontology.error": string;
+  "ontology.missing": string;
+  "ontology.unknown": string;
+  "ontology.entailed": string;
+  "ontology.refuted": string;
+  "ontology.inconsistent": string;
+  "ontology.invalid_facts": string;
+  "ontology.result": string;
+  "ontology.draft": string;
+  "ontology.remove": string;
+  "ontology.ai": string;
+  "ontology.new": string;
+  "ontology.schema": string;
+  "ontology.empty": string;
+  "ontology.conditions": string;
+  "ontology.source": string;
+  "ontology.search": string;
+  "ontology.noFiles": string;
+  "ontology.sample": string;
+  "ontology.busy": string;
+  "ontology.current": string;
   "okf.selector.title": string;
   "okf.update.title": string;
   "okf.update.available": string;
@@ -3123,6 +3191,74 @@ const en: TranslationStrings = {
   "settings.general.showManagementFolders": "Show management folders",
   "settings.general.showManagementFoldersDescription": "Show folders used by external tools (e.g. LocalLlmHub) in the file tree.",
   "skills.selector.title": "Agent Skills",
+  "ontology.knowledge": "Knowledge",
+  "ontology.all": "All",
+  "ontology.files": "Ontologies",
+  "ontology.pick": "Choose another file (.md, .jsonld or .json)",
+  "ontology.create": "Create an ontology",
+  "ontology.generate": "Generate an ontology from this note",
+  "ontology.prompt": "Draft a standalone ontology from these rules. Validate it and test the boundaries.",
+  "ontology.use": "Use this ontology in chat",
+  "ontology.inUse": "In use in this chat",
+  "ontology.validate": "Validate ontology",
+  "ontology.test": "Test ontology",
+  "ontology.graph": "Concepts and relationships",
+  "ontology.whole": "Whole ontology",
+  "ontology.editComments": "Edit comments",
+  "ontology.saveComments": "Save comments",
+  "ontology.applyComments": "Apply to draft",
+  "ontology.cancelComments": "Cancel",
+  "ontology.changed": "The definition changed. Reopen the note and try again.",
+  "ontology.facts": "Test data (JSON)",
+  "ontology.local": "Runs locally without AI.",
+  "ontology.loaded": "Loaded test data from this note.",
+  "ontology.reset": "Reset to defaults",
+  "ontology.saveTest": "Test data will be saved with the note. Leave blank to omit it.",
+  "ontology.matched": "{{passed}} of {{total}} matched",
+  "ontology.target": "Target",
+  "ontology.expected": "Expected",
+  "ontology.actual": "Actual",
+  "ontology.pass": "Match",
+  "ontology.fail": "Mismatch",
+  "ontology.details": "Results and explanations",
+  "ontology.intersection": "All of",
+  "ontology.union": "Any of",
+  "ontology.not": "Not",
+  "ontology.necessary": "Required",
+  "ontology.excludes": "Disjoint with",
+  "ontology.some": "Some value",
+  "ontology.every": "Every value",
+  "ontology.count": "Count",
+  "ontology.length": "Length",
+  "ontology.narrower": "(including narrower terms)",
+  "ontology.run": "Run locally",
+  "ontology.open": "Open ontology",
+  "ontology.valid": "Valid ontology",
+  "ontology.invalid": "Invalid ontology",
+  "ontology.path": "New note path (.md)",
+  "ontology.save": "Save and use in chat",
+  "ontology.badPath": "Choose an unused .md path.",
+  "ontology.error": "Could not read this ontology.",
+  "ontology.missing": "Missing facts",
+  "ontology.unknown": "Unknown",
+  "ontology.entailed": "Applies",
+  "ontology.refuted": "Does not apply",
+  "ontology.inconsistent": "Conflicting facts",
+  "ontology.invalid_facts": "Invalid facts",
+  "ontology.result": "Classification",
+  "ontology.draft": "Review and save",
+  "ontology.remove": "Remove from chat",
+  "ontology.ai": "Draft with AI",
+  "ontology.new": "New ontology",
+  "ontology.schema": "Rules (JSON-LD or Markdown containing JSON-LD)",
+  "ontology.empty": "Enter at least one individual.",
+  "ontology.conditions": "Conditions",
+  "ontology.source": "Source",
+  "ontology.search": "Search files",
+  "ontology.noFiles": "No matching files.",
+  "ontology.sample": "Try the member discount example",
+  "ontology.busy": "Loading…",
+  "ontology.current": "Validate and test the current note",
   "okf.selector.title": "OKF knowledge bundles",
   "okf.update.title": "Update kiokuflow knowledge",
   "okf.update.available": "kiokuflow OKF {latest} is available. Installed version: {current}.",
@@ -4690,6 +4826,74 @@ const ja: TranslationStrings = {
   "settings.general.showManagementFolders": "管理フォルダを表示",
   "settings.general.showManagementFoldersDescription": "外部ツールが使用するフォルダ（例: LocalLlmHub）をファイルツリーに表示します。",
   "skills.selector.title": "エージェントスキル",
+  "ontology.knowledge": "知識",
+  "ontology.all": "すべて",
+  "ontology.files": "オントロジー",
+  "ontology.pick": "他のファイルから選択（.md・.jsonld・.json）",
+  "ontology.create": "オントロジーを作成",
+  "ontology.generate": "このノートからオントロジーを生成",
+  "ontology.prompt": "以下のルールから単体のオントロジーを作成し、検証と境界値テストをしてください。",
+  "ontology.use": "このオントロジーをチャットで使用",
+  "ontology.inUse": "このチャットで使用中",
+  "ontology.validate": "オントロジーを検証",
+  "ontology.test": "オントロジーをテスト",
+  "ontology.graph": "概念と関係図",
+  "ontology.whole": "オントロジー全体",
+  "ontology.editComments": "コメントを編集",
+  "ontology.saveComments": "コメントを保存",
+  "ontology.applyComments": "下書きに反映",
+  "ontology.cancelComments": "キャンセル",
+  "ontology.changed": "定義が変更されました。ノートを開き直してください。",
+  "ontology.facts": "テストデータ（JSON）",
+  "ontology.local": "AI を使わず端末内で判定します。",
+  "ontology.loaded": "ノートのテストデータを読み込みました。",
+  "ontology.reset": "初期値に戻す",
+  "ontology.saveTest": "テストデータもノートに保存します。不要な場合は空欄にしてください。",
+  "ontology.matched": "{{total}} 件中 {{passed}} 件が一致",
+  "ontology.target": "判定対象",
+  "ontology.expected": "期待結果",
+  "ontology.actual": "実際の結果",
+  "ontology.pass": "一致",
+  "ontology.fail": "不一致",
+  "ontology.details": "判定の詳細と根拠",
+  "ontology.intersection": "すべての条件を満たす",
+  "ontology.union": "いずれかの条件を満たす",
+  "ontology.not": "次を満たさない",
+  "ontology.necessary": "必要条件",
+  "ontology.excludes": "排他関係",
+  "ontology.some": "いずれかの値",
+  "ontology.every": "すべての値",
+  "ontology.count": "件数",
+  "ontology.length": "文字数",
+  "ontology.narrower": "（下位語を含む）",
+  "ontology.run": "ローカルで判定",
+  "ontology.open": "オントロジーを開く",
+  "ontology.valid": "検証済み",
+  "ontology.invalid": "オントロジーにエラーがあります",
+  "ontology.path": "新規ノートのパス（.md）",
+  "ontology.save": "保存してチャットで使用",
+  "ontology.badPath": "未使用の .md パスを指定してください。",
+  "ontology.error": "オントロジーを読み込めませんでした。",
+  "ontology.missing": "不足している情報",
+  "ontology.unknown": "情報不足",
+  "ontology.entailed": "該当",
+  "ontology.refuted": "非該当",
+  "ontology.inconsistent": "事実の矛盾",
+  "ontology.invalid_facts": "事実の入力エラー",
+  "ontology.result": "判定結果",
+  "ontology.draft": "確認して保存",
+  "ontology.remove": "チャットから外す",
+  "ontology.ai": "AI で下書き",
+  "ontology.new": "新規オントロジー",
+  "ontology.schema": "ルール（JSON-LD または JSON-LD を含む Markdown）",
+  "ontology.empty": "判定対象を 1 件以上入力してください。",
+  "ontology.conditions": "条件",
+  "ontology.source": "出典",
+  "ontology.search": "ファイルを検索",
+  "ontology.noFiles": "該当するファイルはありません。",
+  "ontology.sample": "会員割引のサンプルを試す",
+  "ontology.busy": "読み込み中…",
+  "ontology.current": "開いているノートを検証・テスト",
   "okf.selector.title": "OKFナレッジバンドル",
   "okf.update.title": "kiokuflowナレッジを更新",
   "okf.update.available": "kiokuflow OKF {latest} を利用できます。現在のバージョン: {current}",

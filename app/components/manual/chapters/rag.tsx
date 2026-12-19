@@ -33,5 +33,8 @@ export function RagChapter({ lang }: { lang: Language }) {
 
     <p>{ja ? "OKF Authoringスキルを使うと、ノートから目次とコンセプトファイルを作成できます。設定 → プラグイン → External skillsからインストールしてください。" : "Install the OKF Authoring skill from Settings > Plugins > External skills to create indexes and concept files from notes."}</p>
 
+    <h2>{ja ? "オントロジー" : "Ontologies"}</h2>
+    <p>{ja ? "「知識 ＋」から「会員割引のサンプルを試す」を開き、「ローカルで判定」を押すと、AI を使わずに5件の判定を確認できます。保存したノートは名前を押すと関係図とテストを開けます。" : "Choose Knowledge + → Try the member discount example → Run locally to verify five cases without AI. Click a selected note to view its relationships and tests."}</p>
+    <p>{ja ? "「オントロジーを作成」→「AI で下書き」でルールを入力します。検証結果の「確認して保存」から保存できます。OKF の場合は index.md と同じフォルダに ontology.md を置いてバンドルを選択します。" : "Choose Create an ontology → Draft with AI and describe your rules. Use Review and save on the validation result. For OKF, place ontology.md beside index.md and select the bundle."}</p>
   </div></>;
 }

@@ -18,6 +18,9 @@
 
 import type { LoadedSkill, SkillMetadata } from "~/types/skill";
 
+import ONTOLOGY_SKILL_MD from "./gemihub-skill-templates/ontology/SKILL.md?raw";
+import OKF_ONTOLOGY_SKILL_MD from "./gemihub-skill-templates/okf-ontology/SKILL.md?raw";
+import ONTOLOGY_FORMAT from "./gemihub-skill-templates/ontology/format.md?raw";
 import MARKDOWN_SKILL_MD from "./gemihub-skill-templates/markdown/SKILL.md?raw";
 import MARKDOWN_REF_PREVIEW from "./gemihub-skill-templates/markdown/references/preview.md?raw";
 import CANVAS_SKILL_MD from "./gemihub-skill-templates/canvas/SKILL.md?raw";
@@ -80,6 +83,18 @@ const DEFINITIONS: BuiltinSkillDefinition[] = [
     "Create a reusable workspace skill or a personal answer style from chat.",
     "Create skills/<lowercase-hyphenated-id>/SKILL.md with YAML frontmatter containing name and description, followed by Markdown instructions. Check for an existing skill first. For a reusable system prompt, set systemPrompt: SYSTEM.md and create SYSTEM.md in the same skill folder. Put longer reference material under references/. Show the proposed paths and contents, then create the files after the user approves.",
     [],
+  ),
+  definition(
+    "ontology",
+    "Draft, validate and test a standalone ontology from notes or natural-language rules.",
+    ONTOLOGY_SKILL_MD,
+    [ONTOLOGY_FORMAT],
+  ),
+  definition(
+    "okf-ontology",
+    "Compile an OKF bundle's rules into a tested ontology.md with citations.",
+    OKF_ONTOLOGY_SKILL_MD,
+    [ONTOLOGY_FORMAT],
   ),
   // The dashboard skill folds the whole Base guide in as references so it is
   // self-sufficient: activating it alone gives the model everything it needs

@@ -302,3 +302,49 @@ body.tree-dragging iframe {
     .live-models label:nth-child(4) { grid-column: 1 / -1; }
   }
 }
+
+/* Ontology editor and classification results */
+.ontology-panel {
+  @apply grid min-w-0 grid-cols-1 gap-3;
+  overflow-wrap: anywhere;
+}
+.ontology-panel textarea, .ontology-panel input[type=text], .ontology-panel select {
+  @apply mt-1 w-full rounded-md border border-gray-300 bg-gray-50 p-2 font-mono text-xs leading-relaxed dark:border-gray-600 dark:bg-gray-800;
+}
+.ontology-panel button, .ontology-card button {
+  @apply my-1 cursor-pointer rounded-md border border-gray-300 px-3 py-1.5 text-sm font-medium hover:bg-gray-500/10 disabled:opacity-50 dark:border-gray-600;
+}
+.ontology-panel button.ontology-primary, .ontology-card button {
+  @apply border-transparent bg-teal-700 text-white hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700;
+}
+.ontology-panel summary, .ontology-card summary { @apply cursor-pointer py-1 font-medium; }
+.ontology-card, .ontology-graph details {
+  @apply my-2 min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm dark:border-gray-700 dark:bg-gray-800;
+  overflow-wrap: anywhere;
+}
+.ontology-card section { @apply my-2 border-t border-gray-200 pt-2 dark:border-gray-700; }
+.ontology-card ul { @apply list-disc pl-5; }
+.ontology-panel small, .ontology-comment, .ontology-value { @apply text-xs text-gray-600 dark:text-gray-400; }
+.ontology-comment { @apply my-1 whitespace-pre-wrap; }
+.ontology-comment-editor { @apply grid gap-2; }
+.ontology-graph summary strong, .ontology-ref { @apply text-indigo-700 dark:text-indigo-300; }
+.ontology-graph summary small { @apply ml-2; }
+.ontology-graph ul { @apply my-0 list-none pl-3; }
+.ontology-graph li { @apply relative m-0 pt-1 pl-4; }
+.ontology-graph li::before, .ontology-graph li:not(:last-child)::after {
+  content: "";
+  @apply absolute inset-y-0 left-0 border-l border-indigo-400;
+}
+.ontology-graph li::before { @apply h-5 w-4 rounded-bl border-b; }
+.ontology-connector { @apply ml-3 border-l border-indigo-400 pl-2 text-xs text-gray-500 dark:text-gray-400; }
+.ontology-graph li > div, .ontology-toolbar, .ontology-fields { @apply flex flex-wrap items-center gap-2; }
+.ontology-graph li > div { @apply w-fit max-w-full rounded border border-gray-200 bg-white px-2 py-1 dark:border-gray-600 dark:bg-gray-900; }
+.ontology-toolbar span { @apply ml-auto text-xs; }
+.ontology-fields { @apply my-2 text-xs; }
+.ontology-fields code { @apply rounded bg-gray-100 px-1 dark:bg-gray-800; }
+.ontology-comparison table { @apply my-2 w-full border-collapse text-xs; }
+.ontology-comparison th, .ontology-comparison td { @apply border-b border-gray-200 p-1 text-left dark:border-gray-700; }
+.ontology-comparison th small { @apply block font-normal; }
+.ontology-entailed { @apply text-emerald-700 dark:text-emerald-400; }
+.ontology-refuted, .ontology-issue { @apply text-red-700 dark:text-red-400; }
+.ontology-unknown { @apply text-amber-700 dark:text-amber-400; }

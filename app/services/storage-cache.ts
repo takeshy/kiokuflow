@@ -507,20 +507,23 @@ export async function listEditHistoryForMount(
   });
 }
 
-/** Preserve the synced base and revision when rewriting a project note locally. */
+/** Preserve the synced base and revision. An undefined base means create only. */
 export async function replaceCachedProjectNote(
-  mountKey: string, fileId: string, before: string, content: string, canWrite: () => boolean,
+  mountKey: string, fileId: string, before: string | undefined, content: string, canWrite: () => boolean,
 ): Promise<boolean> {
-  return txPromise([STORE_OBJECTS, STORE_EDIT_HISTORY], "readwrite", async (tx, stores) => {
+  return txPromise([STORE_OBJECTS, STORE_EDIT_HISTORY, STORE_LOCAL_SYNC], "readwrite", async (tx, stores) => {
     const objects = stores[STORE_OBJECTS], histories = stores[STORE_EDIT_HISTORY];
-    const cached: CachedObject | undefined = await reqPromise(objects.get([mountKey, objectPathForCachedFile(mountKey, fileId)]));
-    if (!cached || cached.content !== before || cached.encoding !== "utf-8") return false;
+    const objectPath = objectPathForCachedFile(mountKey, fileId);
+    const cached: CachedObject | undefined = await reqPromise(objects.get([mountKey, objectPath]));
+    if (cached?.content !== before || (cached && cached.encoding !== "utf-8")) return false;
     const history: EditHistoryRecord | undefined = await reqPromise(histories.get([mountKey, fileId]));
     if (!canWrite()) return false;
     const now = new Date();
     try {
-      histories.put({ mountKey, fileId, filePath: fileId, diffs: appendRestoreDiff(history?.diffs ?? [], before, content, now.toISOString()) });
-      objects.put({ ...cached, content, rawContentBase64: undefined, cachedAt: now.getTime(), dirty: true });
+      histories.put({ mountKey, fileId, filePath: fileId, diffs: appendRestoreDiff(history?.diffs ?? [], before ?? "", content, now.toISOString()) });
+      const base = cached ?? { mountKey, objectPath, relativePath: fileId, md5Hash: "", revision: "0" };
+      if (!cached) stores[STORE_LOCAL_SYNC].put({ ...base, updatedAt: now.getTime() });
+      objects.put({ encoding: "utf-8", contentType: "text/markdown", ...base, content, rawContentBase64: undefined, cachedAt: now.getTime(), dirty: true });
     } catch (error) {
       tx.abort();
       throw error;

@@ -40,6 +40,7 @@ import { DriveShelf } from "~/components/ide/DriveShelf";
 import { parseStorageDragPayload, STORAGE_DRAG_MIME } from "~/types/storage-drag";
 import type { EnterpriseSessionContext } from "~/types/enterprise";
 import { MainViewer } from "~/components/ide/MainViewer";
+import type { OntologyFileAction } from "~/services/ontology-files";
 import { ChatPanel } from "~/components/ide/ChatPanel";
 import { PasswordPromptDialog } from "~/components/ide/PasswordPromptDialog";
 import { WorkflowPropsPanel } from "~/components/ide/WorkflowPropsPanel";
@@ -981,12 +982,16 @@ function IDEContent({
 
   const sidebarRef = useRef<{ expand: () => void }>(null);
   const composerRef = useRef<ChatInputHandle>(null);
-  const askAboutSelection = useCallback((draft: string) => {
+  const ontologyActionRef = useRef<OntologyFileAction>(null);
+  const revealChat = useCallback(() => {
     setRightPanel("chat");
     if (isMobile) setMobileView("chat");
     sidebarRef.current?.expand();
-    composerRef.current?.setDraft(previous => previous ? `${previous}\n\n${draft}` : draft);
   }, [isMobile, setRightPanel]);
+  const askAboutSelection = useCallback((draft: string) => {
+    revealChat();
+    composerRef.current?.setDraft(previous => previous ? `${previous}\n\n${draft}` : draft);
+  }, [revealChat]);
 
   // Map mobileView to panel index: files=0, editor=1, chat/workflow/plugin=2
   const mobileViewToIndex = useCallback((view: MobileView): number => {
@@ -1274,6 +1279,11 @@ function IDEContent({
       <DriveShelf rootFolderId={rootFolderId} />
       <div className="min-h-0 flex-1">
         <DriveFileTreeWithContext
+          secretFolder={settings.secretManagerFolder}
+          onOntologyAction={(file, action) => {
+            revealChat();
+            ontologyActionRef.current?.(file, action);
+          }}
           rootFolderId={rootFolderId}
           onSelectFile={isMobile ? handleSelectFileMobile : handleSelectFile}
           activeFileId={activeFileId}
@@ -1366,11 +1376,8 @@ function IDEContent({
       <div className={`h-full flex flex-col ${rightPanel === "chat" && !activePluginSidebarView ? "" : "hidden"}`}>
         <ChatPanel
           composerRef={composerRef}
-          onRevealChat={() => {
-            setRightPanel("chat");
-            if (isMobile) setMobileView("chat");
-            sidebarRef.current?.expand();
-          }}
+          onRevealChat={revealChat}
+          ontologyActionRef={ontologyActionRef}
           activeFile={activeFileId ? { id: activeFileId, name: activeFileName || activeFileId } : null}
           settings={settings}
           rootFolderId={rootFolderId}
@@ -1830,6 +1837,8 @@ function IDEContent({
 // ---------------------------------------------------------------------------
 
 function DriveFileTreeWithContext(props: {
+  secretFolder: string;
+  onOntologyAction: OntologyFileAction;
   rootFolderId: string;
   onSelectFile: (fileId: string, fileName: string, mimeType: string) => void;
   activeFileId: string | null;

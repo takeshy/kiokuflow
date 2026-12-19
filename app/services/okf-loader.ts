@@ -1,8 +1,10 @@
 import yaml from "js-yaml";
 import {
+  activeProjectMountKey,
   getCachedFile,
   getCachedFileTree,
   getCachedRemoteMeta,
+  getLocalSyncMeta,
   type CachedTreeNode,
 } from "./indexeddb-cache";
 import { fixMarkdownBullets } from "~/utils/yaml-helpers";
@@ -20,9 +22,10 @@ export interface OkfBundle {
   description?: string;
   id: string;
   name: string;
+  hasOntology?: boolean;
 }
 
-interface MarkdownRef {
+interface KnowledgeFileRef {
   path: string;
   fileId: string;
 }
@@ -81,33 +84,43 @@ function findPathRoot(nodes: CachedTreeNode[], parts: string[]): CachedTreeNode[
   return children;
 }
 
-function collectMarkdown(nodes: CachedTreeNode[], prefix = ""): MarkdownRef[] {
-  const refs: MarkdownRef[] = [];
+function collectFiles(nodes: CachedTreeNode[], accept: (path: string) => boolean, prefix = ""): KnowledgeFileRef[] {
+  const refs: KnowledgeFileRef[] = [];
   const sorted = [...nodes].sort((a, b) => a.name.localeCompare(b.name));
   for (const node of sorted) {
     const path = prefix ? `${prefix}/${node.name}` : node.name;
     if (node.isFolder) {
       if (node.name === ".git" || node.name === "node_modules") continue;
-      refs.push(...collectMarkdown(node.children ?? [], path));
-    } else if (node.name.toLowerCase().endsWith(".md")) {
+      refs.push(...collectFiles(node.children ?? [], accept, path));
+    } else if (accept(path)) {
       refs.push({ path, fileId: node.id });
     }
   }
   return refs;
 }
 
-async function listMarkdown(root: string): Promise<MarkdownRef[]> {
+export async function listKnowledgeFiles(root: string, accept: (path: string) => boolean): Promise<KnowledgeFileRef[]> {
   // Remote meta also contains new local-first files (`new:` IDs), while the
   // cached folder tree is refreshed only after Drive sync. Prefer it so an OKF
   // update is available to the very next chat message.
   const meta = await getCachedRemoteMeta();
-  if (meta) {
+  if (meta || activeProjectMountKey()) {
+    // A project can have locally created notes awaiting their first push.
+    const files = { ...meta?.files };
+    if (activeProjectMountKey()) {
+      const local = await getLocalSyncMeta();
+      for (const [path, entry] of Object.entries(local?.files ?? {})) {
+        if (!files[path] && entry.md5Checksum === "" && accept(path)) {
+          files[path] = { ...entry, name: path, mimeType: "text/markdown" };
+        }
+      }
+    }
     const normalizedRoot = normalizePath(root);
     const prefix = normalizedRoot ? `${normalizedRoot}/` : "";
-    return Object.entries(meta.files)
+    return Object.entries(files)
       .filter(([, entry]) => {
         const name = normalizePath(entry.name);
-        return name.toLowerCase().endsWith(".md") && (!prefix || name.toLowerCase().startsWith(prefix.toLowerCase()));
+        return accept(name) && (!prefix || name.toLowerCase().startsWith(prefix.toLowerCase()));
       })
       .map(([fileId, entry]) => ({
         fileId,
@@ -119,7 +132,11 @@ async function listMarkdown(root: string): Promise<MarkdownRef[]> {
   if (!tree) return [];
   const normalizedRoot = normalizePath(root);
   const rootNodes = normalizedRoot ? findPathRoot(tree.items, normalizedRoot.split("/").filter(Boolean)) : tree.items;
-  return collectMarkdown(rootNodes);
+  return collectFiles(rootNodes, accept);
+}
+
+function listMarkdown(root: string) {
+  return listKnowledgeFiles(root, path => /\.md$/i.test(path));
 }
 
 function isLogFile(path: string): boolean {
@@ -135,8 +152,34 @@ function dirOf(path: string): string {
   return slash === -1 ? "" : path.slice(0, slash);
 }
 
+function isOntologyFile(path: string) {
+  return /(^|\/)ontology\.md$/i.test(path);
+}
+
+function ontologyPath(bundleId: string): string {
+  return bundleId ? `${bundleId}/ontology.md` : "ontology.md";
+}
+
+export function okfOntologyPath(root: string, bundleId: string): string | null {
+  const base = normalizePath(root);
+  if (!base || normalizePath(bundleId) !== bundleId || /(^|\/)\.{1,2}(\/|$)/.test(bundleId)) return null;
+  return `${base}/${ontologyPath(bundleId)}`;
+}
+
+// Ontologies must be parsed in full, even when larger than the chat excerpt limit.
+export async function readOkfOntology(root: string, bundleId: string) {
+  const path = okfOntologyPath(root, bundleId);
+  if (!path) return null;
+  const refs = await listMarkdown(root);
+  const ref = refs.find(item => item.path === ontologyPath(bundleId))
+    ?? refs.find(item => dirOf(item.path) === bundleId && isOntologyFile(item.path));
+  const file = ref && await getCachedFile(ref.fileId);
+  return file?.content ? { path, content: file.content } : null;
+}
+
 export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
   const refs = await listMarkdown(root);
+  const ontologyDirs = new Set(refs.filter(ref => isOntologyFile(ref.path)).map(ref => dirOf(ref.path)));
   const indexRefs = refs.filter((ref) => isIndexFile(ref.path));
   // A subdirectory index.md inside another bundle (per-directory index for
   // progressive disclosure) is part of that bundle, not a bundle of its own —
@@ -158,12 +201,13 @@ export async function discoverOkfBundles(root: string): Promise<OkfBundle[]> {
       description = asString(frontmatter.description).slice(0, 500);
       if (title) name = title;
     }
-    bundles.push({ id, name, ...(description ? { description } : {}) });
+    bundles.push({ id, name, ...(description ? { description } : {}),
+      ...(ontologyDirs.has(id) ? { hasOntology: true } : {}) });
   }
   return bundles.sort((a, b) => a.name.localeCompare(b.name));
 }
 
-async function toDocument(ref: MarkdownRef): Promise<OkfDocument | null> {
+async function toDocument(ref: KnowledgeFileRef): Promise<OkfDocument | null> {
   const cached = await getCachedFile(ref.fileId);
   if (!cached?.content) return null;
   const { frontmatter, body } = parseFrontmatter(cached.content);
@@ -185,6 +229,11 @@ function formatIndexSection(bundleId: string, bundleName: string, index: OkfDocu
   return `\n## OKF bundle: ${bundleName} (bundleId=${bundleId})${description}\n${index.body}`;
 }
 
+export const ONTOLOGY_QUERY_GUIDE =
+  "For each relevant ontology, call describe_ontology first, then classify_with_ontology with separate facts using only that ontology's names. " +
+  "Use short ASCII individual IDs. Omit closed for data properties. Set individuals and concepts to the targets of the question. " +
+  "Never assert the answer in types. Report the status of the requested individual and concept, cite its sources, and ask for missing facts if unknown. Unknown is distinct from refuted.";
+
 /**
  * Builds the system-prompt text for the active OKF bundles. Only a bundle's
  * `index.md` is inlined — its other documents are meant to be fetched on
@@ -193,7 +242,7 @@ function formatIndexSection(bundleId: string, bundleName: string, index: OkfDocu
  * `read_drive_file` instruction) rather than eagerly dumping every document's
  * body into every turn.
  */
-export async function buildOkfSystemPrompt(root: string, selectedBundleIds: string[]): Promise<string> {
+export async function buildOkfSystemPrompt(root: string, selectedBundleIds: string[], ontologyTools = false): Promise<string> {
   const normalizedRoot = normalizePath(root);
   if (!normalizedRoot || selectedBundleIds.length === 0) return "";
 
@@ -202,13 +251,15 @@ export async function buildOkfSystemPrompt(root: string, selectedBundleIds: stri
 
   const sections: string[] = [];
   for (const bundleId of selectedBundleIds) {
-    const indexPath = bundleId ? `${bundleId}/index.md` : "index.md";
-    const indexRef = refs.find((ref) => ref.path === indexPath);
+    const indexRef = refs.find(ref => dirOf(ref.path) === bundleId && isIndexFile(ref.path));
     if (!indexRef) continue;
     const index = await toDocument(indexRef);
     if (!index) continue;
     const name = index.title || bundleId.split("/").pop() || rootBasename(normalizedRoot);
-    sections.push(formatIndexSection(bundleId, name, index));
+    const hasOntology = ontologyTools && refs.some(ref => dirOf(ref.path) === bundleId && isOntologyFile(ref.path));
+    sections.push(formatIndexSection(bundleId, name, index) + (hasOntology
+      ? `\n\nThis bundle has an ontology (ontology.md). Use bundleId=${JSON.stringify(bundleId)}. ${ONTOLOGY_QUERY_GUIDE}`
+      : ""));
   }
   if (sections.length === 0) return "";
 

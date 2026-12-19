@@ -3,7 +3,7 @@ import { chooseChatAdditions } from "~/services/chat-routing";
 import { chatContinuation, chatRequestHistory, lastRetainedFileId } from "~/services/chat-request-history";
 import { SHOW_WEBPAGE_BUILDER } from "~/config/feature-visibility";
 import { resolveRagTopK } from "~/services/rag-search-options";
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
+import { useState, useCallback, useRef, useEffect, useMemo, useImperativeHandle } from "react";
 import { Plus, Trash2, ChevronDown, HardDrive, Loader2, Check, AudioLines } from "lucide-react";
 import { ICON } from "~/utils/icon-sizes";
 import type {
@@ -60,6 +60,9 @@ import { useSkills } from "~/contexts/SkillContext";
 import { useEditorContext } from "~/contexts/EditorContext";
 import { readFileLocal, findFileByNameLocal } from "~/services/drive-local";
 import type { ReviewResult } from "~/services/ai-workflow-generation";
+import { OntologyContext, useOntologyChat } from "~/components/chat/ontology/OntologyContext";
+import { isOntologyCandidate } from "~/services/chat-file-paths";
+import { createOntologyContext, standaloneOntologyPrompt, type OntologyFileAction } from "~/services/ontology-files";
 import { buildOkfSystemPrompt } from "~/services/okf-loader";
 import { useOkfBundles } from "~/hooks/useOkfBundles";
 import { TIMELINE_AI_INSTRUCTION } from "~/services/system-timeline";
@@ -246,6 +249,7 @@ async function runWebpageAutoReview(args: RunAutoReviewArgs): Promise<void> {
 }
 
 interface ChatPanelProps {
+  ontologyActionRef?: React.RefObject<OntologyFileAction | null>;
   composerRef?: React.RefObject<ChatInputHandle | null>;
   activeFile?: { id: string; name: string } | null;
   settings: UserSettings;
@@ -265,6 +269,7 @@ interface ChatPanelProps {
 }
 
 export function ChatPanel({
+  ontologyActionRef,
   composerRef,
   activeFile,
   settings,
@@ -397,13 +402,31 @@ export function ChatPanel({
   >(null);
   const localInputRef = useRef<ChatInputHandle>(null);
   const chatInputRef = composerRef ?? localInputRef;
+  const currentPath = editorCtx.fileList.find(file => file.id === editorCtx.activeFileId)?.path || editorCtx.activeFileName;
+  const currentNote = editorCtx.activeFileId && currentPath && editorCtx.activeFileContent != null
+    && isOntologyCandidate(currentPath, settings.secretManagerFolder)
+    ? { fileId: editorCtx.activeFileId, path: currentPath } : undefined;
+  const { chat: ontology, clear: clearOntologies, dialog: ontologyDialog } = useOntologyChat(
+    { rootFolderId, secretFolder: settings.secretManagerFolder,
+      mount: enterpriseSelection ? `gcs:${enterpriseSelection.orgId}/${enterpriseSelection.projectId}` : null },
+    currentNote,
+    note => {
+      activateSkill("ontology");
+      const source = note ? [note.path, note.path === currentNote?.path ? editorCtx.activeFileContent ?? note.content : note.content] : [];
+      chatInputRef.current?.setDraft(previous => [previous, t("ontology.prompt"), ...source].filter(Boolean).join("\n\n"));
+    },
+    onOpenFile ? file => onOpenFile(file.fileId, file.path, /\.md$/i.test(file.path) ? "text/markdown" : "application/json") : undefined,
+  );
+  useImperativeHandle(ontologyActionRef, () => ontology.inspect, [ontology]);
+  const ontologyFiles = ontology.files;
   const chatViewGeneration = useRef(0);
   const hasForkDraft = useRef(false);
   const changeChatView = useCallback(() => {
     chatViewGeneration.current++;
+    clearOntologies();
     if (hasForkDraft.current) chatInputRef.current?.setDraft("", []);
     hasForkDraft.current = false;
-  }, [chatInputRef]);
+  }, [chatInputRef, clearOntologies]);
   const creatingDashboardRef = useRef(false);
   const [pendingEncryptedContent, setPendingEncryptedContent] = useState<string | null>(null);
   const [showCryptoPrompt, setShowCryptoPrompt] = useState(false);
@@ -1193,8 +1216,12 @@ export function ChatPanel({
           }
         }
         const skillPrompt = await getActiveSkillsSystemPrompt(extraSkillIds, settings.hubwork?.accounts);
-        const okfPrompt = await buildOkfSystemPrompt(settings.okfRoot, turnOkfIds);
         const allSkillIds = [...activeSkillIds, ...extraSkillIds];
+        const okfRoot = settings.okfRoot || "Knowledge";
+        const useOntology = !functionToolsForcedOff && !isImageGenerationModel(effectiveModel)
+          && (ontologyFiles.length > 0 || turnOkfIds.length > 0 || allSkillIds.some(id => id === "ontology" || id === "okf-ontology"));
+        const okfPrompt = await buildOkfSystemPrompt(okfRoot, turnOkfIds, useOntology);
+        const ontologyPrompt = useOntology ? standaloneOntologyPrompt(ontologyFiles) : "";
         const webpageBuilderActive = allSkillIds.includes(WEBPAGE_BUILDER_SKILL_ID);
 
         // Inject Plan → Create → Verify instruction when webpage-builder skill is active
@@ -1241,7 +1268,7 @@ export function ChatPanel({
               "",
               "**IMPORTANT: Write all natural-language output in English.** This applies to every turn's output — plans, confirmations, questions, verification results, error/status messages, and skill-managed files (`web/__gemihub/spec.md`, `web/__gemihub/history.md`). Preserve technical tokens such as code, file paths, URL paths, identifiers, sheet names, and column names as-is; translate only the prose. Even if the user writes in another language or the surrounding context (sheet contents, prior files) is in another language, continue responding in English.",
             ].join("\n");
-        const fullSystemPrompt = [settings.systemPrompt, `Current local date and time: ${new Date().toString()}`, planInstruction, skillPrompt, okfPrompt, TIMELINE_AI_INSTRUCTION, external ? EXTERNAL_SEARCH_INSTRUCTIONS : "", langInstruction]
+        const fullSystemPrompt = [settings.systemPrompt, `Current local date and time: ${new Date().toString()}`, planInstruction, skillPrompt, okfPrompt, ontologyPrompt, TIMELINE_AI_INSTRUCTION, external ? EXTERNAL_SEARCH_INSTRUCTIONS : "", langInstruction]
           .filter(Boolean)
           .join("\n\n") || undefined;
         const skillWorkflows = getActiveSkillWorkflows(extraSkillIds);
@@ -1256,6 +1283,9 @@ export function ChatPanel({
         });
 
         const chatCallbacks = {
+          ontology: useOntology
+            ? createOntologyContext(ontologyFiles, okfRoot, turnOkfIds, uiLanguage, settings.secretManagerFolder)
+            : undefined,
           onWebSearch: external ? async (query: unknown) => {
             const response = await searchWeb(external, query, abortController.signal);
             webSearchUsed = true;
@@ -1468,6 +1498,7 @@ export function ChatPanel({
       activeSkillIds,
       okfBundles,
       activeOkfBundleIds,
+      ontologyFiles,
       skills,
       onSkillWorkflowStart,
       onSkillWorkflowEnd,
@@ -1732,6 +1763,7 @@ export function ChatPanel({
   }, [onGoToDashboard, t]);
 
   return (
+    <OntologyContext.Provider value={ontology}>
     <div className="flex flex-1 flex-col overflow-hidden">
       {/* Chat history selector */}
       <div className="border-b border-gray-200 dark:border-gray-800 px-2 py-1">
@@ -1946,6 +1978,8 @@ export function ChatPanel({
           onClose={dismissGemihubUpdate}
         />
       )}
+      {ontologyDialog}
     </div>
+    </OntologyContext.Provider>
   );
 }

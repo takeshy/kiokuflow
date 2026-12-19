@@ -25,7 +25,7 @@ kiokuflow reads OKF from the synced Drive file cache. The folder path is relativ
 
 ## Select Bundles in Chat
 
-Which bundles are active is chosen in chat, not in settings. When bundles are discovered under the configured folder, an OKF selector row (book icon) appears above the chat input, next to the skill selector:
+Open **Knowledge +** in chat to select OKF bundles or [standalone ontologies](../features/ontology.md). If a bundle contains `ontology.md` beside `index.md`, selecting the bundle makes its rules available to chat.
 
 - Click **+** to open the bundle list and check the bundles to activate.
 - Active bundles are shown as chips; click **×** on a chip to deactivate it.

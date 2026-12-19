@@ -45,6 +45,7 @@ import {
   type CachedObject,
 } from "~/services/storage-cache";
 import { mimeTypeFromFileName } from "~/utils/mime-type";
+import { isOntologyToolName, runOntologyTool, ONTOLOGY_TOOLS, type OntologyToolContext } from "~/services/ontology-tools";
 import { buildOkfDocumentTool, executeReadOkfDocumentTool } from "./okfDocumentTool";
 import {
   executeTimelineTool,
@@ -55,6 +56,7 @@ import {
  * Callbacks the chat caller can hand to executeChatStream.
  */
 export interface LocalChatCallbacks extends SkillWorkflowCallbacks {
+  ontology?: OntologyToolContext;
   onDriveEvent?: (event: DriveEvent) => void;
   onWebSearch?: (query: unknown) => Promise<unknown>;
   onProposeDriveEdit?: (proposal: DriveEditProposal) => Promise<boolean>;
@@ -316,6 +318,7 @@ function buildToolDispatcher(
     args: Record<string, unknown>,
   ): Promise<unknown> => {
     if (abortSignal?.aborted) throw new Error("Aborted");
+    if (callbacks?.ontology && isOntologyToolName(name)) return runOntologyTool(name, args, callbacks.ontology);
     if (name === EXTERNAL_SEARCH_TOOL.name && options?.personalVertex && callbacks?.onWebSearch) return callbacks.onWebSearch(args.query);
 
     if (planApprovalPending && (name === "create_drive_file" || name === "update_drive_file")) {
@@ -574,6 +577,7 @@ export async function* executeChatStream(
   const extraToolDefinitions: ToolDefinition[] = [];
   if (personalVertex && callbacks?.onWebSearch) extraToolDefinitions.push(EXTERNAL_SEARCH_TOOL);
   extraToolDefinitions.push(...buildOkfDocumentTool(activeOkfBundleIds));
+  if (callbacks?.ontology) extraToolDefinitions.push(...ONTOLOGY_TOOLS);
   extraToolDefinitions.push(...TIMELINE_TOOL_DEFINITIONS.filter(tool => driveToolMode !== "readOnly" || isReadOnlyDriveTool(tool.name)));
   extraToolDefinitions.push(EXECUTE_JAVASCRIPT_TOOL);
   extraToolDefinitions.push({
