@@ -593,6 +593,8 @@ export interface TranslationStrings {
   "mcpApproval.always": string;
   "mcpApproval.once": string;
   "settings.mcp.noServers": string;
+  "settings.mcp.serveTitle": string;
+  "settings.mcp.serveHint": string;
   "settings.mcp.addServer": string;
   "settings.mcp.name": string;
   "settings.mcp.url": string;
@@ -2228,6 +2230,8 @@ const en: TranslationStrings = {
   "mcpApproval.always": "Always allow this tool",
   "mcpApproval.once": "Allow once",
   "settings.mcp.noServers": "No MCP servers configured.",
+  "settings.mcp.serveTitle": "Use your files from other AI apps",
+  "settings.mcp.serveHint": "Add this address as a remote MCP server in an app such as Claude or ChatGPT. You then choose one folder to share, and whether the app may change files in it.",
   "settings.mcp.addServer": "Add Server",
   "settings.mcp.name": "Name",
   "settings.mcp.url": "URL",
@@ -3863,6 +3867,8 @@ const ja: TranslationStrings = {
   "mcpApproval.always": "このツールを常に許可",
   "mcpApproval.once": "今回だけ許可",
   "settings.mcp.noServers": "MCPサーバーは設定されていません。",
+  "settings.mcp.serveTitle": "ほかのAIアプリからファイルを使う",
+  "settings.mcp.serveHint": "ClaudeやChatGPTなどのアプリに、このアドレスをリモートMCPサーバーとして追加します。続く画面で、見せるフォルダーを1つと、書き換えを許すかどうかを選びます。",
   "settings.mcp.addServer": "サーバーを追加",
   "settings.mcp.name": "名前",
   "settings.mcp.url": "URL",

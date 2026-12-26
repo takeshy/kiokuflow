@@ -8,6 +8,7 @@ tags:
 # MCP (Model Context Protocol)
 
 Integration with external MCP servers for extending Gemini's tool capabilities.
+kiokuflow is also an MCP server itself: see [Use kiokuflow from other AI apps](#use-kiokuflow-from-other-ai-apps).
 
 ## Features
 
@@ -340,3 +341,46 @@ Chat / Workflow                │
 Chat displays images returned by MCP tools and passes them to vision-capable models in the same turn. In a workflow, set `saveImageTo: photos` on an `mcp` node and `attachments: photos` on the next `command`. To save files and linked resources, use `saveFileTo: files` followed by a `drive-save` node with `source: files` and `path: Exports/`.
 
 MCP tool calls require approval by default. The dialog shows the server name, tool name and execution arguments. Choose Allow once, Always allow this tool, or Deny; dismissing the dialog denies execution. Server settings provide an Always approve option (off by default) and a removable allowed-tool list. Workflow `command` and `mcp` nodes can use `confirm: "false"` to skip MCP approval for that node, including automatic runs. Later MCP App interactions follow the server settings again. Read-only mode allows built-in reading, listing and searching, and blocks built-in writes (including timeline append). External MCP and skill/workflow operations retain their own permissions. Connection tests disable editing while running and display errors for correction.
+
+---
+
+## Use kiokuflow from other AI apps
+
+`https://<your kiokuflow>/mcp` is an MCP server. Add the address as a remote MCP server in an AI app. The app opens a consent screen, where the user signs in with Google and chooses:
+
+- **One folder.** The app sees every file in it and its subfolders, and nothing outside. Folders that kiokuflow keeps for itself (`history/`, `trash/`, `plugins/` and so on) cannot be shared.
+- **Read only, or read, create and edit.** The tools that write are hidden from a read-only connection.
+
+| Tool | Description |
+|------|-------------|
+| `list_files` | Every file in the folder |
+| `search_files` | Text in file names and contents (the first 100 readable files, 50 matches) |
+| `read_file` | The text and its `version` |
+| `create_file` | A new text file. Fails if the path is taken |
+| `edit_file` | Replaces parts of a file. Needs the `version` that was read, and writes nothing if the file changed since then or if one replacement does not match exactly once |
+
+There is no tool to delete, rename or publish. Binary and encrypted files, Timeline files and files over 1 MB are refused.
+
+An edit writes to Drive, updates `_sync-meta.json` and is recorded in the edit history under the app's name. Open kiokuflow clients see it as a pull. Edits that are still waiting for a Push in a browser are not visible to the app. If both sides changed a file, the usual [conflict resolution](../features/sync.md#conflict-resolution) applies.
+
+Registering a file in the [RAG index](rag.md) needs the user's AI key, which the MCP server does not have. With automatic registration on, a changed file is marked as pending. It is registered after the next Push from kiokuflow that includes a RAG-eligible file, or by **Sync index**. Until then, semantic search still finds the old text.
+
+### Authorization
+
+kiokuflow is its own OAuth 2.1 authorization server: dynamic client registration, authorization code with PKCE (S256), and refresh tokens. It works with only the environment variables needed for Google sign-in. `GOOGLE_REDIRECT_URI` decides the public address, so a reverse proxy must pass on the `Host` header.
+
+Nothing is stored. Registrations, codes and tokens are encrypted with a key derived from `SESSION_SECRET`, and the tokens carry the Google refresh token inside.
+
+- Access tokens last one hour, and refresh tokens 60 days from their last use.
+- **One connection cannot be revoked on its own.** Removing kiokuflow in the Google Account ends every connection, usually within the hour, and signs the user out of kiokuflow. Changing `SESSION_SECRET` ends the connections and sessions of all users.
+
+### Protocol
+
+The server answers both `2026-07-28` requests and the earlier `initialize` lifecycle (`2025-03-26` to `2025-11-25`). It keeps no sessions and opens no streams.
+
+| File | Role |
+|------|------|
+| `app/services/mcp-server/oauth.server.ts` | Registration, codes, tokens, metadata |
+| `app/services/mcp-server/files.server.ts` | The file tools and their limits |
+| `app/services/mcp-server/server.server.ts` | JSON-RPC, protocol versions, the tool list |
+| `app/routes/auth.mcp.authorize.tsx` | The consent screen |

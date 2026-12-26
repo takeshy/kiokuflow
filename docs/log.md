@@ -1,5 +1,9 @@
 # Update Log
 
+## 2026-12-26
+
+* Other AI apps can use one folder of a workspace through the new [MCP server](integrations/mcp.md#use-kiokuflow-from-other-ai-apps). The user chooses the folder and whether files may be changed.
+
 ## 2026-12-20
 
 * [Ontologies](features/ontology.md) are available under Knowledge in chat. Run saved tests locally, review AI drafts, and classify facts with standalone notes or active OKF bundles.

@@ -76,6 +76,9 @@ export function McpTab({ settings }: { settings: UserSettings }) {
   const [detailServerIndex, setDetailServerIndex] = useState<number | null>(null);
   const detailServer = detailServerIndex === null ? undefined : servers[detailServerIndex];
 
+  const [serverAddress, setServerAddress] = useState("");
+  useEffect(() => setServerAddress(`${window.location.origin}/mcp`), []);
+
   // --- OAuth redirect-flow completion (mobile fallback) ---
   const oauthResumeRef = useRef(false);
   useEffect(() => {
@@ -934,6 +937,11 @@ export function McpTab({ settings }: { settings: UserSettings }) {
         />
       )}
 
+      <div className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-700">
+        <Label htmlFor="mcp-server-address">{t("settings.mcp.serveTitle")}</Label>
+        <p id="mcp-server-hint" className="mb-3 text-sm text-gray-500 dark:text-gray-400">{t("settings.mcp.serveHint")}</p>
+        <input id="mcp-server-address" readOnly value={serverAddress} aria-describedby="mcp-server-hint" onFocus={(event) => event.target.select()} className={inputClass} />
+      </div>
     </SectionCard>
   );
 }

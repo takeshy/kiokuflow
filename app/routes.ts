@@ -135,6 +135,13 @@ export default [
   route("api/agent-plugins", "routes/api.agent-plugins.tsx"),
   route("api/agent-plugins/:name", "routes/api.agent-plugins.$name.tsx"),
   route("api/obsidian/token", "routes/api.obsidian.token.tsx"),
+  // MCP server: lets other AI apps use one folder of the user's Drive
+  route("mcp", "routes/mcp.tsx"),
+  route("auth/mcp/authorize", "routes/auth.mcp.authorize.tsx"),
+  route("auth/mcp/register", "routes/auth.mcp.register.tsx"),
+  route("auth/mcp/token", "routes/auth.mcp.token.tsx"),
+  route(".well-known/oauth-protected-resource/mcp?", "routes/well-known.oauth-protected-resource.tsx"),
+  route(".well-known/oauth-authorization-server", "routes/well-known.oauth-authorization-server.tsx"),
   // Hubwork routes
   route("hubwork/api/domain", "routes/hubwork.api.domain.tsx"),
   // Hubwork internal endpoints (/__gemihub/ prefix)

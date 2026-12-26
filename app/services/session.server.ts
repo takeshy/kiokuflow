@@ -14,6 +14,11 @@ function deriveKey(secret: string): Buffer {
   return crypto.createHash("sha256").update(secret).digest();
 }
 
+/** A separate key per purpose, so one kind of sealed value never opens as another. */
+export function deriveSessionKey(purpose: string): Buffer {
+  return Buffer.from(crypto.hkdfSync("sha256", SESSION_SECRET, "", purpose, 32));
+}
+
 function encryptApiKey(plaintext: string): string {
   const key = deriveKey(SESSION_SECRET);
   const iv = crypto.randomBytes(12);
