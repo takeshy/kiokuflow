@@ -23,20 +23,17 @@ steps:
   - --all-tags
   - ${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/gemini-hub
 - name: gcr.io/google.com/cloudsdktool/cloud-sdk
-  entrypoint: gcloud
+  entrypoint: bash
   args:
-  - compute
-  - ssh
-  - shared-apps
-  - --project=geminihub-486523
-  - --zone=asia-northeast1-b
-  - --tunnel-through-iap
-  - --ssh-key-file=/tmp/build-ssh
-  # Each build generates a new key. Let OS Login prune it after the deploy.
-  - --ssh-key-expire-after=10m
-  - --quiet
-  - --command
-  - sudo python3 /opt/shared-apps/deploy.py --app gemihub --image ${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/gemini-hub:${COMMIT_SHA}
+  - -euc
+  - |
+    # Each build adds a new key to the OS Login profile, which holds about 50.
+    # --ssh-key-expire-after did not set an expiry, so remove the key here.
+    trap 'gcloud compute os-login ssh-keys remove --key-file=/tmp/build-ssh.pub --quiet || echo "The build SSH key was not removed"' EXIT
+    gcloud compute ssh shared-apps \
+      --project=geminihub-486523 --zone=asia-northeast1-b --tunnel-through-iap \
+      --ssh-key-file=/tmp/build-ssh --quiet \
+      --command="sudo python3 /opt/shared-apps/deploy.py --app gemihub --image ${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/gemini-hub:${COMMIT_SHA}"
 images:
 - ${_REGION}-docker.pkg.dev/${_PROJECT_ID}/${_REPO}/gemini-hub
 options:
