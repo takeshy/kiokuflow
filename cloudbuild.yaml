@@ -28,7 +28,7 @@ steps:
   - -euc
   - |
     # Each build adds a new key to the OS Login profile, which holds about 50.
-    # --ssh-key-expire-after did not set an expiry, so remove the key here.
+    # Remove it when the step ends, also after a failed deployment.
     trap 'gcloud compute os-login ssh-keys remove --key-file=/tmp/build-ssh.pub --quiet || echo "The build SSH key was not removed"' EXIT
     gcloud compute ssh shared-apps \
       --project=geminihub-486523 --zone=asia-northeast1-b --tunnel-through-iap \
