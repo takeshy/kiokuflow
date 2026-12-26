@@ -7,6 +7,7 @@ import type { Route } from "./+types/auth.mcp.authorize";
 import { resolveLanguage } from "~/i18n/resolve-language";
 import { getValidTokens } from "~/services/google-auth.server";
 import { issueCode, mcpOrigin, OAuthError, readAuthorizationRequest, redirectBack, requireMcpHost } from "~/services/mcp-server/oauth.server";
+import { addConnection } from "~/services/mcp-server/connections.server";
 import { normalizeSharedFolder } from "~/services/mcp-server/files.server";
 import { getTokens, type SessionTokens } from "~/services/session.server";
 import { getFileListFromMeta } from "~/services/sync-meta.server";
@@ -22,7 +23,7 @@ const STRINGS = {
     access: "What it may do", read: "Read only", write: "Read, create and edit",
     writeHelp: "It cannot delete, rename or publish files.",
     warning: "Text in these files goes to the AI service you connect.",
-    end: "To end the connection, remove kiokuflow in your Google Account. This also signs you out of kiokuflow.",
+    end: "You can disconnect the app later in kiokuflow, under Settings > MCP.",
     allow: "Allow", deny: "Cancel",
   },
   ja: {
@@ -35,7 +36,7 @@ const STRINGS = {
     access: "できること", read: "読むだけ", write: "読む、作る、書き換える",
     writeHelp: "ファイルの削除、名前の変更、公開はできません。",
     warning: "ファイルの内容は、つないだAIサービスに送られます。",
-    end: "接続をやめるには、Googleアカウントの設定でkiokuflowのアクセス権を取り消します。kiokuflowからもログアウトします。",
+    end: "あとで切断するには、kiokuflowの設定の「MCP」を開きます。",
     allow: "許可する", deny: "やめる",
   },
 } as const;
@@ -107,9 +108,12 @@ export async function action({ request }: Route.ActionArgs) {
     again.searchParams.set("folder_error", "1");
     return redirect(again.pathname + again.search, { status: 303, headers });
   }
+  const write = authorization.wantsWrite && form.get("access") === "write";
+  const connectionId = await addConnection(tokens.accessToken, tokens.rootFolderId, {
+    clientName: authorization.clientName, host: new URL(authorization.redirectUri).host, folder, write,
+  });
   const code = issueCode(authorization, {
-    googleRefreshToken: tokens.refreshToken, rootFolderId: tokens.rootFolderId, folder,
-    write: authorization.wantsWrite && form.get("access") === "write",
+    connectionId, googleRefreshToken: tokens.refreshToken, rootFolderId: tokens.rootFolderId, folder, write,
   });
   return redirect(redirectBack(authorization, { code }), { status: 303, headers });
 }

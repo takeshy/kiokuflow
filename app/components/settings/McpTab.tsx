@@ -12,6 +12,7 @@ import {
   ChevronRight,
 } from "lucide-react";
 import { useI18n } from "~/i18n/context";
+import { McpServerSection } from "~/components/settings/McpServerSection";
 import { StatusBanner, SectionCard, Label, inputClass } from "~/components/settings/shared";
 import type {
   UserSettings,
@@ -75,9 +76,6 @@ export function McpTab({ settings }: { settings: UserSettings }) {
   const [testing, setTesting] = useState<Set<number>>(new Set());
   const [detailServerIndex, setDetailServerIndex] = useState<number | null>(null);
   const detailServer = detailServerIndex === null ? undefined : servers[detailServerIndex];
-
-  const [serverAddress, setServerAddress] = useState("");
-  useEffect(() => setServerAddress(`${window.location.origin}/mcp`), []);
 
   // --- OAuth redirect-flow completion (mobile fallback) ---
   const oauthResumeRef = useRef(false);
@@ -937,11 +935,7 @@ export function McpTab({ settings }: { settings: UserSettings }) {
         />
       )}
 
-      <div className="mt-8 border-t border-gray-200 pt-6 dark:border-gray-700">
-        <Label htmlFor="mcp-server-address">{t("settings.mcp.serveTitle")}</Label>
-        <p id="mcp-server-hint" className="mb-3 text-sm text-gray-500 dark:text-gray-400">{t("settings.mcp.serveHint")}</p>
-        <input id="mcp-server-address" readOnly value={serverAddress} aria-describedby="mcp-server-hint" onFocus={(event) => event.target.select()} className={inputClass} />
-      </div>
+      <McpServerSection />
     </SectionCard>
   );
 }

@@ -2,7 +2,7 @@
 
 ## 2026-12-26
 
-* Other AI apps can use one folder of a workspace through the new [MCP server](integrations/mcp.md#use-kiokuflow-from-other-ai-apps). The user chooses the folder and whether files may be changed.
+* Other AI apps can use one folder of a workspace through the new [MCP server](integrations/mcp.md#use-kiokuflow-from-other-ai-apps). The user chooses the folder and whether files may be changed, and can disconnect each app in the settings.
 
 ## 2026-12-20
 

@@ -595,6 +595,13 @@ export interface TranslationStrings {
   "settings.mcp.noServers": string;
   "settings.mcp.serveTitle": string;
   "settings.mcp.serveHint": string;
+  "settings.mcp.serveConnections": string;
+  "settings.mcp.serveNone": string;
+  "settings.mcp.serveRead": string;
+  "settings.mcp.serveWrite": string;
+  "settings.mcp.serveRemove": string;
+  "settings.mcp.serveRemoveConfirm": string;
+  "settings.mcp.serveFailed": string;
   "settings.mcp.addServer": string;
   "settings.mcp.name": string;
   "settings.mcp.url": string;
@@ -2232,6 +2239,13 @@ const en: TranslationStrings = {
   "settings.mcp.noServers": "No MCP servers configured.",
   "settings.mcp.serveTitle": "Use your files from other AI apps",
   "settings.mcp.serveHint": "Add this address as a remote MCP server in an app such as Claude or ChatGPT. You then choose one folder to share, and whether the app may change files in it.",
+  "settings.mcp.serveConnections": "Connected apps",
+  "settings.mcp.serveNone": "No app is connected.",
+  "settings.mcp.serveRead": "Read only",
+  "settings.mcp.serveWrite": "Read, create and edit",
+  "settings.mcp.serveRemove": "Disconnect",
+  "settings.mcp.serveRemoveConfirm": "Disconnect {name}? It can no longer use your files.",
+  "settings.mcp.serveFailed": "This did not work. Reload the page and try again.",
   "settings.mcp.addServer": "Add Server",
   "settings.mcp.name": "Name",
   "settings.mcp.url": "URL",
@@ -3869,6 +3883,13 @@ const ja: TranslationStrings = {
   "settings.mcp.noServers": "MCPサーバーは設定されていません。",
   "settings.mcp.serveTitle": "ほかのAIアプリからファイルを使う",
   "settings.mcp.serveHint": "ClaudeやChatGPTなどのアプリに、このアドレスをリモートMCPサーバーとして追加します。続く画面で、見せるフォルダーを1つと、書き換えを許すかどうかを選びます。",
+  "settings.mcp.serveConnections": "つないでいるアプリ",
+  "settings.mcp.serveNone": "つないでいるアプリはありません。",
+  "settings.mcp.serveRead": "読むだけ",
+  "settings.mcp.serveWrite": "読む、作る、書き換える",
+  "settings.mcp.serveRemove": "切断",
+  "settings.mcp.serveRemoveConfirm": "{name}を切断しますか？ このアプリからファイルを使えなくなります。",
+  "settings.mcp.serveFailed": "うまくいきませんでした。ページを読み込み直して、もう一度お試しください。",
   "settings.mcp.addServer": "サーバーを追加",
   "settings.mcp.name": "名前",
   "settings.mcp.url": "URL",

@@ -137,6 +137,7 @@ export default [
   route("api/obsidian/token", "routes/api.obsidian.token.tsx"),
   // MCP server: lets other AI apps use one folder of the user's Drive
   route("mcp", "routes/mcp.tsx"),
+  route("api/mcp/connections", "routes/api.mcp.connections.tsx"),
   route("auth/mcp/authorize", "routes/auth.mcp.authorize.tsx"),
   route("auth/mcp/register", "routes/auth.mcp.register.tsx"),
   route("auth/mcp/token", "routes/auth.mcp.token.tsx"),

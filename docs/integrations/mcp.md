@@ -369,10 +369,14 @@ Registering a file in the [RAG index](rag.md) needs the user's AI key, which the
 
 kiokuflow is its own OAuth 2.1 authorization server: dynamic client registration, authorization code with PKCE (S256), and refresh tokens. It works with only the environment variables needed for Google sign-in. `GOOGLE_REDIRECT_URI` decides the public address, so a reverse proxy must pass on the `Host` header.
 
-Nothing is stored. Registrations, codes and tokens are encrypted with a key derived from `SESSION_SECRET`, and the tokens carry the Google refresh token inside.
+Client IDs are issued automatically, and any app may register. Registration alone gives no access: only a connection that the user allows on the consent screen does. The screen shows the address that the app returns to, because the app chooses its own name.
+
+The server stores none of this. Registrations, codes and tokens are encrypted with a key derived from `SESSION_SECRET`, and the tokens carry the Google refresh token inside.
 
 - Access tokens last one hour, and refresh tokens 60 days from their last use.
-- **One connection cannot be revoked on its own.** Removing kiokuflow in the Google Account ends every connection, usually within the hour, and signs the user out of kiokuflow. Changing `SESSION_SECRET` ends the connections and sessions of all users.
+- **Settings > MCP** lists the connected apps with their folder and access, and disconnects them one at a time. A connection has one file in the Drive folder `mcp-connections/`, and works only while that file exists. Another server instance may take up to a minute to notice.
+- To change the folder or the access, disconnect the app and connect it again.
+- Removing kiokuflow in the Google Account ends every connection, usually within the hour, and signs the user out of kiokuflow. Changing `SESSION_SECRET` ends the connections and sessions of all users.
 
 ### Protocol
 
@@ -381,6 +385,7 @@ The server answers both `2026-07-28` requests and the earlier `initialize` lifec
 | File | Role |
 |------|------|
 | `app/services/mcp-server/oauth.server.ts` | Registration, codes, tokens, metadata |
+| `app/services/mcp-server/connections.server.ts` | The allowed connections and their removal |
 | `app/services/mcp-server/files.server.ts` | The file tools and their limits |
 | `app/services/mcp-server/server.server.ts` | JSON-RPC, protocol versions, the tool list |
 | `app/routes/auth.mcp.authorize.tsx` | The consent screen |

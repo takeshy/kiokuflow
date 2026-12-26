@@ -1,11 +1,11 @@
 // OAuth 2.1 authorization server for the kiokuflow MCP server.
 //
-// Nothing is stored: client registrations, authorization codes and tokens are
-// sealed with a key derived from SESSION_SECRET. A single connection therefore
-// cannot be revoked on its own. Revoking kiokuflow in the Google account, or
-// changing SESSION_SECRET, ends all of them.
+// This server stores nothing: client registrations, authorization codes and tokens are
+// sealed with a key derived from SESSION_SECRET. What can be revoked is the
+// connection they name, see connections.server.ts.
 
 import crypto from "node:crypto";
+import { ConnectionEnded, openConnection } from "./connections.server";
 import { deriveSessionKey, googleOAuthClientFingerprint } from "~/services/session.server";
 
 export const MCP_SCOPES = ["files:read", "files:write"] as const;
@@ -17,6 +17,7 @@ const MAX_REDIRECT_URIS = 10;
 
 /** What the user agreed to on the consent screen. */
 export interface McpGrant {
+  connectionId: string;
   clientId: string;
   clientName: string;
   googleRefreshToken: string;
@@ -187,7 +188,7 @@ function redeemOnce(jti: string): boolean {
   return true;
 }
 
-export function exchangeToken(form: URLSearchParams) {
+export async function exchangeToken(form: URLSearchParams) {
   checkResource(form.get("resource"));
   const type = form.get("grant_type");
   if (type === "authorization_code") {
@@ -207,13 +208,17 @@ export function exchangeToken(form: URLSearchParams) {
     }
     const scope = form.get("scope")?.split(" ");
     if (scope?.includes("files:write") && !grant.write) throw new OAuthError("invalid_scope", "Write access was not granted");
+    await openConnection(grant).catch((error: unknown) => {
+      if (error instanceof ConnectionEnded) throw new OAuthError("invalid_grant", "The connection was removed");
+      throw new OAuthError("temporarily_unavailable", "Google did not answer. Try again in a moment", 503);
+    });
     return issueTokens(grant);
   }
   throw new OAuthError("unsupported_grant_type", "Use authorization_code or refresh_token");
 }
 
-function issueTokens({ clientId, clientName, googleRefreshToken, googleClient, rootFolderId, folder, write }: McpGrant) {
-  const grant: McpGrant = { clientId, clientName, googleRefreshToken, googleClient, rootFolderId, folder, write };
+function issueTokens({ connectionId, clientId, clientName, googleRefreshToken, googleClient, rootFolderId, folder, write }: McpGrant) {
+  const grant: McpGrant = { connectionId, clientId, clientName, googleRefreshToken, googleClient, rootFolderId, folder, write };
   return {
     access_token: seal("access", { ...grant, clientId: "" }, ACCESS_TTL_MS),
     token_type: "Bearer",
