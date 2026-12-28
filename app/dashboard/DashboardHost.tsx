@@ -6,7 +6,6 @@ import {
   LayoutDashboard,
   ChevronDown,
   Home,
-  Edit3,
   Trash2,
   FilePlus,
 } from "lucide-react";
@@ -433,7 +432,20 @@ export default function DashboardHost({ settings }: DashboardHostProps) {
         encryptionSettings={settings.encryption}
         toolbarLeft={
           <>
-            <LayoutDashboard size={14} className="text-gray-400" />
+            <button
+              type="button"
+              title={t("dashboard.rename")}
+              aria-label={t("dashboard.rename")}
+              disabled={!fileId || !fileName}
+              onClick={() => {
+                setShowDashboardMenu(false);
+                setRenameName(dashboardDisplayName(fileName ?? ""));
+                setShowRenameDialog(true);
+              }}
+              className="flex shrink-0 items-center rounded p-1.5 text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
+            >
+              <LayoutDashboard size={14} />
+            </button>
             <button
               onClick={() =>
                 setShowDashboardMenu((v) => {
@@ -459,15 +471,6 @@ export default function DashboardHost({ settings }: DashboardHostProps) {
         }
         toolbarRight={
           <>
-            <button
-              onClick={() => {
-                setRenameName(dashboardDisplayName(fileName ?? ""));
-                setShowRenameDialog(true);
-              }}
-              className="flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium text-gray-500 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-gray-800"
-            >
-              <Edit3 size={12} />
-            </button>
             <button
               onClick={handleDeleteDashboard}
               className="flex items-center gap-1.5 rounded px-2 py-1 text-xs font-medium text-gray-500 hover:bg-red-50 hover:text-red-600 dark:text-gray-400 dark:hover:bg-red-900/30"

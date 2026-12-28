@@ -18,7 +18,7 @@ interface DashboardCanvasProps {
   onChange: (next: DashboardData) => void;
   /** Left side of the toolbar (e.g. dashboard switcher or file name). */
   toolbarLeft?: ReactNode;
-  /** Right side of the toolbar (e.g. rename/delete/home or raw toggle). */
+  /** Right side of the toolbar (e.g. delete/home or raw toggle). */
   toolbarRight?: ReactNode;
   /** The .dashboard file's ID (passed to widgets as a sidecar cache fallback). */
   dashboardFileId?: string;
