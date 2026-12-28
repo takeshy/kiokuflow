@@ -734,6 +734,22 @@ export function DriveFileTree({
     onPush,
   });
 
+  const deleteTargetIds = useMemo(() => {
+    if (selectedIds.size > 0) return [...selectedIds];
+    return !selectedFolderId && activeFileId && visibleFileIds.includes(activeFileId) ? [activeFileId] : [];
+  }, [selectedIds, selectedFolderId, activeFileId, visibleFileIds]);
+  const deleteDisabled = deleteTargetIds.length === 0
+    || deleteConfirmRequest !== null
+    || deleteTargetIds.some((id) => busyFileIds.has(id));
+
+  const deleteSelection = useCallback(async () => {
+    if (deleteDisabled) return;
+    if (await handleDeleteMultiple(deleteTargetIds)) {
+      // A different selection may have been made while the request was running.
+      setSelectedIds((current) => current === selectedIds ? new Set() : current);
+    }
+  }, [deleteDisabled, deleteTargetIds, handleDeleteMultiple, selectedIds]);
+
   const getContextMenuItems = useCallback(
     (item: CachedTreeNode): ContextMenuItem[] => {
       const items: ContextMenuItem[] = [];
@@ -954,16 +970,19 @@ export function DriveFileTree({
         onClick: () => setRenameDialog({ item, name: item.name }),
       });
 
-      items.push({
-        label: t("trash.tabTrash"),
-        icon: <Trash2 size={ICON.MD} />,
-        onClick: () => handleDelete(item),
-        danger: true,
-      });
+      const deleteGroup = !item.isFolder && selectedIds.size > 1 && selectedIds.has(item.id);
+      if (!deleteGroup || !deleteDisabled) {
+        items.push({
+          label: deleteGroup ? `${t("trash.tabTrash")} (${selectedIds.size})` : t("trash.tabTrash"),
+          icon: <Trash2 size={ICON.MD} />,
+          onClick: deleteGroup ? deleteSelection : () => handleDelete(item),
+          danger: true,
+        });
+      }
 
       return items;
     },
-    [handleDelete, handleDuplicate, handleEncrypt, handleClearCache, handlePublish, handleUnpublish, handleCopyLink, handleConvertMarkdownToPdf, handleConvertMarkdownToHtml, importMenuItems, remoteMeta, cachedFiles, encryptedFiles, t, treeItems, cacheFilesByIds, onOntologyAction, secretFolder]
+    [handleDelete, deleteSelection, deleteDisabled, selectedIds, handleDuplicate, handleEncrypt, handleClearCache, handlePublish, handleUnpublish, handleCopyLink, handleConvertMarkdownToPdf, handleConvertMarkdownToHtml, importMenuItems, remoteMeta, cachedFiles, encryptedFiles, t, treeItems, cacheFilesByIds, onOntologyAction, secretFolder]
   );
 
   const renderItem = (item: CachedTreeNode, depth: number, parentId: string) => {
@@ -1157,14 +1176,6 @@ export function DriveFileTree({
   const toolbarIconSize = isMobile ? ICON.XL : ICON.MD;
   const toolbarButtonPadding = isMobile ? "px-2 py-1" : "p-0.5";
   const toolbarButtonClass = `${toolbarButtonPadding} rounded text-gray-400 hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-300`;
-  const deleteTargetIds = selectedIds.size > 0
-    ? [...selectedIds]
-    : !selectedFolderId && activeFileId && visibleFileIds.includes(activeFileId)
-      ? [activeFileId]
-      : [];
-  const deleteDisabled = deleteTargetIds.length === 0
-    || deleteConfirmRequest !== null
-    || deleteTargetIds.some((id) => busyFileIds.has(id));
 
   return (
     <div
@@ -1175,6 +1186,7 @@ export function DriveFileTree({
       }`}
       tabIndex={-1}
       onKeyDown={(e) => {
+        if (deleteConfirmRequest) return;
         if (e.key === "Escape") {
           setSelectedIds(new Set());
           return;
@@ -1186,8 +1198,7 @@ export function DriveFileTree({
         }
         if ((e.key === "Delete" || e.key === "Backspace") && selectedIds.size > 0) {
           e.preventDefault();
-          const ids = [...selectedIds];
-          handleDeleteMultiple(ids).then((ok) => { if (ok) setSelectedIds(new Set()); });
+          void deleteSelection();
         }
       }}
       onDragOver={handleTreeDragOver}
@@ -1203,7 +1214,7 @@ export function DriveFileTree({
         </span>
         <div className="flex items-center gap-0.5">
           <button
-            onClick={async () => { if (await handleDeleteMultiple(deleteTargetIds)) setSelectedIds(new Set()); }}
+            onClick={deleteSelection}
             disabled={deleteDisabled}
             className={`${toolbarButtonPadding} rounded text-red-400 enabled:hover:bg-red-100 enabled:hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40 dark:enabled:hover:bg-red-900/30 dark:enabled:hover:text-red-400`}
             title={t("trash.tabTrash")}
