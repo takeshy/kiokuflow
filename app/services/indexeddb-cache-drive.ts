@@ -374,6 +374,40 @@ export async function addDriveDraft(file: CachedFile & { fileName: string }, roo
   });
 }
 
+/** Track a file already committed by a server tool without queuing another upload. */
+export async function registerCreatedDriveFile(rootFolderId: string, fileId: string, entry: FileSyncMeta): Promise<boolean> {
+  const db = await getDB();
+  const tx = db.transaction(["remoteMeta", "syncMeta", "pendingDeletions"], "readwrite");
+  const remote = tx.objectStore("remoteMeta");
+  const local = tx.objectStore("syncMeta");
+  const remoteRequest = remote.get("current");
+  const localRequest = local.get("current");
+  const deletion = tx.objectStore("pendingDeletions").getKey(fileId);
+  return new Promise((resolve, reject) => {
+    let registered = false;
+    deletion.onsuccess = () => {
+      const meta: CachedRemoteMeta = remoteRequest.result ?? {
+        id: "current", rootFolderId, files: {}, lastUpdatedAt: "", cachedAt: Date.now(),
+      };
+      if (deletion.result !== undefined || (meta.rootFolderId && meta.rootFolderId !== rootFolderId)) return;
+      if (!meta.files[fileId]) {
+        meta.files[fileId] = entry;
+        remote.put(meta);
+      }
+      // Creating a partial baseline would hide every other file on first sync.
+      const sync: LocalSyncMeta | undefined = localRequest.result;
+      if (sync && !sync.files[fileId]) {
+        const { name, md5Checksum, modifiedTime, size } = meta.files[fileId];
+        sync.files[fileId] = { name, md5Checksum, modifiedTime, size };
+        local.put(sync);
+      }
+      registered = true;
+    };
+    tx.oncomplete = () => resolve(registered);
+    tx.onabort = () => reject(tx.error ?? new Error("Drive file registration aborted"));
+  });
+}
+
 /** Pick one reserved ID across tabs without replacing edits made during the request. */
 export async function reserveDraftId(fileId: string, proposedId: string): Promise<CachedFile | undefined> {
   const db = await getDB();

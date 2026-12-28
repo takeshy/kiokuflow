@@ -1,6 +1,7 @@
 import { isLocalRuntime } from "~/services/app-runtime.server";
 import { explicitMcpApproval, rememberMcpTool, McpApprovalRequiredError } from "~/services/mcp-approval.server";
 import type { Route } from "./+types/api.workflow.execute-node";
+import type { DriveEvent } from "~/engine/local-executor";
 import { requireAuth } from "~/services/session.server";
 import { getValidTokens } from "~/services/google-auth.server";
 import { getDriveContext } from "~/services/google-drive.server";
@@ -37,15 +38,6 @@ const SERVER_NODE_TYPES = new Set<WorkflowNodeType>([
 const SHEET_NODE_TYPES = new Set(["sheet-read", "sheet-write", "sheet-update", "sheet-delete"]);
 const GMAIL_NODE_TYPES = new Set(["gmail-send"]);
 const CALENDAR_NODE_TYPES = new Set(["calendar-list", "calendar-create", "calendar-update", "calendar-delete"]);
-
-interface DriveEvent {
-  type: "updated" | "created" | "deleted";
-  fileId: string;
-  fileName: string;
-  content?: string;
-  md5Checksum?: string;
-  modifiedTime?: string;
-}
 
 interface LogEntryJSON {
   nodeId: string;
@@ -165,7 +157,7 @@ export async function action({ request }: Route.ActionArgs) {
     },
     onDriveFileCreated: (data) => {
       driveEvents.push({
-        type: "created", fileId: data.fileId, fileName: data.fileName,
+        type: "created", fileId: data.fileId, fileName: data.fileName, driveRootFolderId: validTokens.rootFolderId,
         content: data.content, md5Checksum: data.md5Checksum, modifiedTime: data.modifiedTime,
       });
     },

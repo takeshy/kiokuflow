@@ -5,6 +5,7 @@
  */
 
 import {
+  activeProjectMountKey,
   getCachedFile,
   getStoredFile,
   setCachedFile,
@@ -19,8 +20,10 @@ import {
   setEditHistoryEntry,
   getEditHistoryForFile,
   queuePendingDeletion,
+  type CachedFile,
   type CachedRemoteMeta,
 } from "./indexeddb-cache";
+import { addDriveDraft } from "./indexeddb-cache-drive";
 import { saveLocalEdit, addCommitBoundary } from "./edit-history-local";
 import { fileToBase64 } from "~/utils/file-bytes";
 import { readFileBlobLocal } from "./media-cache";
@@ -338,6 +341,27 @@ export async function findFileByNameLocalLoose(
 // File writing (local-first pattern: update IndexedDB only, no Drive)
 // ---------------------------------------------------------------------------
 
+// Keep the draft and its tree entry in one Drive transaction. Concurrent
+// tool calls must not replace each other's snapshots of CachedRemoteMeta.
+async function saveNewDraft(file: CachedFile & { fileName: string }, mimeType: string) {
+  const meta = await getCachedRemoteMeta();
+  if (!activeProjectMountKey()) {
+    if (!await addDriveDraft(file, meta?.rootFolderId ?? "", mimeType)) {
+      throw new Error(`Cannot create draft at ${file.fileName}: path taken or workspace changed`);
+    }
+    return;
+  }
+
+  await setCachedFile(file);
+  const current: CachedRemoteMeta = meta ?? {
+    id: "current", rootFolderId: "gcs", lastUpdatedAt: file.modifiedTime, files: {}, cachedAt: Date.now(),
+  };
+  current.files[file.fileId] = {
+    name: file.fileName, mimeType, md5Checksum: "", modifiedTime: file.modifiedTime, createdTime: file.modifiedTime,
+  };
+  await setCachedRemoteMeta(current);
+}
+
 /**
  * Write file to IndexedDB cache and record edit history.
  * For existing files: updates cache + editHistory.
@@ -412,28 +436,15 @@ export async function writeFileLocal(
   await addCommitBoundary(newId);
   await saveLocalEdit(newId, fileName, content);
 
-  await setCachedFile({
+  await saveNewDraft({
     fileId: newId,
     content,
     md5Checksum: "",
     modifiedTime: now,
     cachedAt: Date.now(),
     fileName,
-  });
+  }, mimeTypeFromFileName(fileName));
   await addCommitBoundary(newId);
-
-  // Add to CachedRemoteMeta so it's visible in searches/listings
-  const meta = await getCachedRemoteMeta() ?? {
-    id: "current", rootFolderId: "", lastUpdatedAt: now, files: {}, cachedAt: Date.now(),
-  };
-  meta.files[newId] = {
-    name: fileName,
-    mimeType: mimeTypeFromFileName(fileName),
-    md5Checksum: "",
-    modifiedTime: now,
-    createdTime: now,
-  };
-  await setCachedRemoteMeta(meta);
 
   // Notify usePendingFileMigration that a new file needs Drive migration
   if (typeof window !== "undefined") {
@@ -647,7 +658,7 @@ export async function saveBinaryFileLocal(
   // Mark as modified (minimal entry — skip diff computation for binary data)
   await markBinaryFileModified(newId, fileName);
 
-  await setCachedFile({
+  await saveNewDraft({
     fileId: newId,
     content: base64Data,
     md5Checksum: "",
@@ -655,19 +666,7 @@ export async function saveBinaryFileLocal(
     cachedAt: Date.now(),
     fileName,
     encoding: "base64",
-  });
-
-  const meta = await getCachedRemoteMeta() ?? {
-    id: "current", rootFolderId: "", lastUpdatedAt: now, files: {}, cachedAt: Date.now(),
-  };
-  meta.files[newId] = {
-    name: fileName,
-    mimeType,
-    md5Checksum: "",
-    modifiedTime: now,
-    createdTime: now,
-  };
-  await setCachedRemoteMeta(meta);
+  }, mimeType);
 
   // Notify usePendingFileMigration that a new file needs Drive migration
   if (typeof window !== "undefined") {

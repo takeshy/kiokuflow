@@ -120,6 +120,12 @@ export async function action({ request }: Route.ActionArgs) {
         controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
       };
 
+      // Report each committed file even if a later workflow step fails.
+      // Binary outputs can be large, so only stream their metadata.
+      serviceContext.onDriveFileCreated = ({ fileId, fileName, md5Checksum, modifiedTime }) => {
+        send("drive_file_created", { fileId, fileName, md5Checksum, modifiedTime, driveRootFolderId: tokens.rootFolderId });
+      };
+
       if (promptMode !== "headless") {
         serviceContext.mcpApproval = streamMcpApproval(tokens,
           chunk => send("mcp_approval", chunk.mcpApproval),

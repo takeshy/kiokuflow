@@ -1356,6 +1356,11 @@ export function ChatPanel({
             throw new DOMException("The operation was aborted.", "AbortError");
           }
           switch (chunk.type) {
+            case "drive_file_created":
+              if (chunk.createdFile && !projectSelection) {
+                chatCallbacks.onDriveEvent({ ...chunk.createdFile, type: "created", driveRootFolderId: rootFolderId });
+              }
+              break;
             case "text":
               accumulatedContent += chunk.content || "";
               if (isActive()) setStreamingContent(accumulatedContent);
@@ -1478,6 +1483,7 @@ export function ChatPanel({
     },
     [
       hasEncryptedApiKey,
+      rootFolderId,
       onNeedUnlock,
       ragFeatureEnabled,
       messages,

@@ -169,7 +169,8 @@ export async function handleCommandNode(
         args,
         serviceContext.driveAccessToken,
         serviceContext.driveRootFolderId,
-        serviceContext.abortSignal
+        serviceContext.abortSignal,
+        serviceContext.onDriveFileCreated,
       );
     }
     if (mcpToolNames.has(name) && enabledMcpServers.length > 0) {

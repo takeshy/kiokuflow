@@ -162,6 +162,17 @@ export function DriveFileTree({
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     new Set()
   );
+  const revealFile = useCallback((items: CachedTreeNode[], fileId: string) => {
+    const ancestors = findAncestorFolderIds(items, fileId);
+    if (!ancestors) return false;
+    if (ancestors.length) {
+      setExpandedFolders((prev) => {
+        if (ancestors.every((id) => prev.has(id))) return prev;
+        return new Set([...prev, ...ancestors]);
+      });
+    }
+    return true;
+  }, []);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -466,7 +477,7 @@ export function DriveFileTree({
     // Two flavors:
     //  - event.detail.meta present (e.g., from a Drive API response that returned fresh meta):
     //    treat as authoritative and write through `updateTreeFromMeta` (merges `new:` entries).
-    //  - no payload (e.g., local writeFileLocal finished): re-read the CURRENT
+    //  - no meta snapshot (e.g., local writeFileLocal finished): re-read the CURRENT
     //    CachedRemoteMeta fresh and rebuild the tree in-memory only — do NOT write
     //    meta back, because the writer has already persisted it. A stale snapshot
     //    write here would race with usePendingFileMigration and resurrect a deleted
@@ -479,10 +490,15 @@ export function DriveFileTree({
         return;
       }
       const [current, localMeta] = await Promise.all([getCachedRemoteMeta(), getLocalSyncMeta()]);
-      if (current) {
-        setTreeItems(buildTreeFromMeta(current, localMeta?.files));
-        setRemoteMeta(current.files);
-      }
+      // A project can have local files before its first remote snapshot.
+      if (!current && !(detail?.createdFileId && localMeta)) return;
+      const meta = current ?? {
+        id: "current" as const, rootFolderId: cacheRootFolderId, lastUpdatedAt: "", cachedAt: 0, files: {},
+      };
+      const items = buildTreeFromMeta(meta, localMeta?.files);
+      setTreeItems(items);
+      setRemoteMeta(meta.files);
+      if (detail?.createdFileId) revealFile(items, detail.createdFileId);
     };
     window.addEventListener("file-modified", handleModified);
     window.addEventListener("file-cached", handleCached);
@@ -500,7 +516,7 @@ export function DriveFileTree({
       window.removeEventListener("file-decrypted", handleDecrypted);
       window.removeEventListener("tree-meta-updated", handleTreeMetaUpdated);
     };
-  }, [fetchAndCacheTree, refreshModifiedFiles, updateTreeFromMeta]);
+  }, [fetchAndCacheTree, refreshModifiedFiles, updateTreeFromMeta, cacheRootFolderId, revealFile]);
 
   // Persist tree to IndexedDB cache when it changes
   // (covers optimistic insert, migration ID swap, rename, delete, etc.)
@@ -522,19 +538,10 @@ export function DriveFileTree({
   useEffect(() => {
     if (!activeFileId || filteredTreeItems.length === 0) return;
     if (expandedForFileRef.current === activeFileId) return;
-    const ancestors = findAncestorFolderIds(filteredTreeItems, activeFileId);
-    if (ancestors !== null) {
+    if (revealFile(filteredTreeItems, activeFileId)) {
       expandedForFileRef.current = activeFileId;
-      if (ancestors.length > 0) {
-        setExpandedFolders((prev) => {
-          if (ancestors.every((id) => prev.has(id))) return prev;
-          const next = new Set(prev);
-          for (const id of ancestors) next.add(id);
-          return next;
-        });
-      }
     }
-  }, [activeFileId, filteredTreeItems]);
+  }, [activeFileId, filteredTreeItems, revealFile]);
 
   // Load tree from IndexedDB cache; fetch from server if cache is empty (e.g. new device)
   useEffect(() => {

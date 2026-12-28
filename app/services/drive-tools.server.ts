@@ -59,6 +59,7 @@ export async function executeDriveTool(
   accessToken: string,
   rootFolderId: string,
   abortSignal?: AbortSignal,
+  onCreated?: import("~/engine/types").ServiceContext["onDriveFileCreated"],
 ): Promise<unknown> {
   if (abortSignal?.aborted) {
     throw new Error("Execution cancelled");
@@ -176,6 +177,10 @@ export async function executeDriveTool(
       const name = rawName;
       const file = await createFile(accessToken, name, content, rootFolderId, "text/plain", { signal: abortSignal });
       await upsertFileInMeta(accessToken, rootFolderId, file, { signal: abortSignal });
+      onCreated?.({
+        fileId: file.id, fileName: file.name, content,
+        md5Checksum: file.md5Checksum ?? "", modifiedTime: file.modifiedTime ?? "",
+      });
       return {
         id: file.id,
         name: file.name,

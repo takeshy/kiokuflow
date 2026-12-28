@@ -58,6 +58,8 @@ const SERVER_NODE_TYPES = new Set<WorkflowNodeType>([
 
 export interface DriveEvent {
   type: "updated" | "created" | "deleted" | "renamed";
+  /** Present when the server created the file directly on Drive. */
+  driveRootFolderId?: string;
   fileId: string;
   fileName: string;
   oldFileName?: string;
@@ -1037,6 +1039,8 @@ async function executeWorkflowOnServer(
           const parsed = JSON.parse(eventData);
           if (eventType === "mcp_approval") {
             await answerMcpApproval(parsed, options.abortSignal);
+          } else if (eventType === "drive_file_created") {
+            callbacks.onDriveEvent({ ...parsed, type: "created" });
           } else if (eventType === "log") {
             callbacks.onLog({
               nodeId: parsed.nodeId,
