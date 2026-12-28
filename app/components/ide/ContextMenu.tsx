@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useCallback } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRight } from "lucide-react";
+import { selectionMenuTop } from "./selectionMenuTop";
 
 export interface ContextMenuItem {
   label: string;
@@ -13,6 +14,7 @@ export interface ContextMenuItem {
 interface ContextMenuProps {
   x: number;
   y: number;
+  selectionBounds?: Pick<DOMRect, "top" | "bottom">;
   items: ContextMenuItem[];
   onClose: () => void;
 }
@@ -88,7 +90,7 @@ function SubMenuPortal({
   );
 }
 
-export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
+export function ContextMenu({ x, y, selectionBounds, items, onClose }: ContextMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
   const subMenuRef = useRef<HTMLDivElement | null>(null);
   const [openSub, setOpenSub] = useState<string | null>(null);
@@ -149,22 +151,25 @@ export function ContextMenu({ x, y, items, onClose }: ContextMenuProps) {
     };
   }, [onClose]);
 
-  // Adjust position so menu doesn't overflow viewport
-  useEffect(() => {
+  // Measure before paint so the menu never flashes over a selection handle.
+  useLayoutEffect(() => {
     if (!menuRef.current) return;
     const rect = menuRef.current.getBoundingClientRect();
     if (rect.right > window.innerWidth) {
       menuRef.current.style.left = `${window.innerWidth - rect.width - 4}px`;
     }
-    if (rect.bottom > window.innerHeight) {
+    if (selectionBounds) {
+      menuRef.current.style.top = `${selectionMenuTop(selectionBounds, rect.height, window.innerHeight)}px`;
+    } else if (rect.bottom > window.innerHeight) {
       menuRef.current.style.top = `${window.innerHeight - rect.height - 4}px`;
     }
-  }, [x, y]);
+  }, [x, y, selectionBounds]);
 
   // Render via Portal to escape parent transform/overflow containers (mobile swipe layout)
   return createPortal(
     <div
       ref={menuRef}
+      onMouseDown={selectionBounds ? (event) => event.preventDefault() : undefined}
       className="fixed z-50 min-w-[140px] max-h-[80vh] overflow-y-auto rounded-md border border-gray-200 bg-white py-1 shadow-lg dark:border-gray-700 dark:bg-gray-800"
       style={{ left: x, top: y }}
     >

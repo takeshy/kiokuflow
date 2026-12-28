@@ -75,6 +75,7 @@ interface ResolvedGroup {
 interface MenuState {
   x: number;
   y: number;
+  selectionBounds?: Pick<DOMRect, "top" | "bottom">;
   draft: MemoDraft;
 }
 
@@ -129,6 +130,8 @@ export interface DocumentMemoApi {
     onMouseMove?: (event: ReactMouseEvent<HTMLDivElement>) => void;
     onMouseDown: () => void;
     onClick?: (event: ReactMouseEvent<HTMLDivElement>) => void;
+    onTouchStart?: () => void;
+    onTouchCancel?: () => void;
     onTouchEnd?: (event: ReactTouchEvent<HTMLDivElement>) => void;
     onMouseLeave: () => void;
   };
@@ -161,6 +164,7 @@ export function useDocumentMemo({
   const { t } = useI18n();
   const askAboutSelection = useContext(AskAboutSelectionContext);
   const memoConfigured = Boolean(drivePath);
+  const isMarkdownPreview = memoConfigured && kind === "markdown" && markdownMode === "preview";
   const memoPanelVisible = panelOpen && !panelCollapsed && wideEnough;
   const memoPath = useMemo(() => (drivePath ? memoPathForDocument(drivePath) : ""), [drivePath]);
 
@@ -546,7 +550,7 @@ export function useDocumentMemo({
     if (openTextareaMenu(event.currentTarget, event.clientX, event.clientY)) event.preventDefault();
   }, [openTextareaMenu]);
 
-  const selectionMenuPoint = useCallback((win: Window, inFrame: boolean): { x: number; y: number } | null => {
+  const selectionMenuPoint = useCallback((win: Window, inFrame: boolean): Omit<MenuState, "draft"> | null => {
     const selection = win.getSelection();
     if (!selection || selection.isCollapsed || !selection.rangeCount) return null;
     const range = selection.getRangeAt(0);
@@ -554,9 +558,13 @@ export function useDocumentMemo({
     const rect = rects[rects.length - 1] ?? range.getBoundingClientRect();
     if (!rect || (rect.width === 0 && rect.height === 0)) return null;
     const viewportPoint = viewportPointFor(rect.left + rect.width / 2, rect.top, inFrame);
+    const x = Math.max(8, Math.min(viewportPoint.x - 70, window.innerWidth - 148));
+    if (isMarkdownPreview) {
+      return { x, y: rect.top, selectionBounds: range.getBoundingClientRect() };
+    }
     const y = viewportPoint.y > 48 ? viewportPoint.y - 42 : viewportPoint.y + rect.height + 8;
-    return { x: Math.max(8, Math.min(viewportPoint.x - 70, window.innerWidth - 148)), y: Math.max(8, y) };
-  }, [viewportPointFor]);
+    return { x, y: Math.max(8, y) };
+  }, [isMarkdownPreview, viewportPointFor]);
 
   const textareaMenuPoint = useCallback((textarea: HTMLTextAreaElement): { x: number; y: number } => {
     const rect = textarea.getBoundingClientRect();
@@ -566,16 +574,38 @@ export function useDocumentMemo({
     };
   }, []);
 
-  const showMobileSelectionMenu = useCallback((win: Window, inFrame: boolean) => {
-    if (!memoConfigured || !usesTouchSelectionUi()) return;
-    window.setTimeout(() => {
+  // A portal after the document can become the native drag target, extending
+  // the selection to the end of the file. Hide it as soon as a handle moves.
+  // Some browsers only report selectionchange for native handle drags.
+  const previewTouchActive = useRef(false);
+  const previewMenuTimer = useRef(0);
+  useEffect(() => () => {
+    window.clearTimeout(previewMenuTimer.current);
+    previewTouchActive.current = false;
+  }, [drivePath, isMarkdownPreview]);
+
+  const showMobileSelectionMenu = useCallback((win: Window, inFrame: boolean): boolean => {
+    if (!memoConfigured || !usesTouchSelectionUi()) return false;
+    if (isMarkdownPreview) {
+      window.clearTimeout(previewMenuTimer.current);
+      setMenu(null);
+      const selection = win.getSelection();
+      if (!selection || selection.isCollapsed) return false;
+      const root = mdPreviewRoot();
+      if (!root?.contains(selection.anchorNode) || !root.contains(selection.focusNode)) return false;
+      // Suppress the native context menu, but wait for touchend to show ours.
+      if (previewTouchActive.current) return true;
+    }
+    const timer = window.setTimeout(() => {
       const selectionDraft = buildSelectionDraft(win);
       if (!selectionDraft) return;
       const point = selectionMenuPoint(win, inFrame);
       if (!point) return;
       setMenu({ ...point, draft: selectionDraft });
     }, 180);
-  }, [buildSelectionDraft, memoConfigured, selectionMenuPoint]);
+    if (isMarkdownPreview) previewMenuTimer.current = timer;
+    return true;
+  }, [buildSelectionDraft, memoConfigured, selectionMenuPoint, isMarkdownPreview, mdPreviewRoot]);
 
   const showMobileTextareaMenu = useCallback((textarea: HTMLTextAreaElement, clientX?: number, clientY?: number) => {
     if (!memoConfigured || !usesTouchSelectionUi()) return;
@@ -836,6 +866,7 @@ export function useDocumentMemo({
     <ContextMenu
       x={menu.x}
       y={menu.y}
+      selectionBounds={menu.selectionBounds}
       onClose={() => setMenu(null)}
       items={[
         { label: t("memo.copy"), icon: <Copy size={13} />, onClick: () => void copySelection() },
@@ -855,14 +886,28 @@ export function useDocumentMemo({
   const wrapperHandlers: DocumentMemoApi["wrapperHandlers"] = {
     onContextMenu: interactive && memoConfigured
       ? (event) => {
+          if (isMarkdownPreview && usesTouchSelectionUi()) {
+            if (showMobileSelectionMenu(window, false)) event.preventDefault();
+            return;
+          }
           if (handleSelectionContextMenu(event.clientX, event.clientY, window, false)) event.preventDefault();
         }
       : undefined,
     onMouseMove: highlightInteractive ? (event) => handlePointerHover(event.clientX, event.clientY, false) : undefined,
     onMouseDown: () => setMenu(null),
     onClick: highlightInteractive ? (event) => handleHighlightClick(event.clientX, event.clientY, false, window) : undefined,
+    onTouchStart: isMarkdownPreview ? () => {
+      previewTouchActive.current = true;
+      window.clearTimeout(previewMenuTimer.current);
+      setMenu(null);
+    } : undefined,
+    onTouchCancel: isMarkdownPreview ? () => {
+      previewTouchActive.current = false;
+      showMobileSelectionMenu(window, false);
+    } : undefined,
     onTouchEnd: memoConfigured
       ? (event) => {
+          if (isMarkdownPreview) previewTouchActive.current = event.touches.length > 0;
           const touch = event.changedTouches[0];
           if (kind === "text") {
             const target = event.target as HTMLElement;
