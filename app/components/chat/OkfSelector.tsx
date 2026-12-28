@@ -65,14 +65,7 @@ export function OkfSelector({
 
   return (
     <div className="relative flex flex-wrap items-center gap-1 px-3 py-1" ref={dropdownRef}>
-      <button type="button" className="flex cursor-pointer items-center gap-1 text-xs text-gray-500 hover:text-teal-600 dark:text-gray-400"
-        aria-expanded={open} title={t("okf.selector.title")} onClick={() => {
-          if (!open) { onRefreshBundles?.(); setChoices(undefined); setQuery(""); setGroup("all"); }
-          setOpen(!open);
-        }}>
-        <BookOpen size={14} />{t("ontology.knowledge")}
-        <Plus size={17} className="rounded-full border border-dashed p-0.5" />
-      </button>
+      <BookOpen size={14} className="flex-shrink-0 text-gray-400 dark:text-gray-500" />
       {bundles.filter(b => activeBundleIds.includes(b.id)).map(bundle => (
         <span key={bundle.id} className={chip + " bg-teal-600"} title={bundle.id || "(root)"}>
           {bundle.hasOntology && <Network size={12} />}
@@ -87,6 +80,18 @@ export function OkfSelector({
           <button type="button" className="cursor-pointer" onClick={() => chat.remove(file)} aria-label={t("ontology.remove")}><X size={12} /></button>
         </span>
       ))}
+      <button
+        type="button"
+        onClick={() => {
+          if (!open) { onRefreshBundles?.(); setChoices(undefined); setQuery(""); setGroup("all"); }
+          setOpen(!open);
+        }}
+        disabled={disabled}
+        className="inline-flex items-center justify-center w-5 h-5 p-0 rounded-full border border-dashed border-gray-400 bg-transparent text-gray-400 cursor-pointer hover:border-gray-600 hover:text-gray-600 dark:border-gray-500 dark:text-gray-500 dark:hover:border-gray-300 dark:hover:text-gray-300 disabled:opacity-50 shadow-none"
+        title={t("okf.selector.title")} aria-label={t("ontology.knowledge")} aria-expanded={open}
+      >
+        <Plus size={12} />
+      </button>
       {chat?.error && <span className="text-xs text-red-500" role="alert">{chat.error}</span>}
       {open && (
         <div className="absolute bottom-full left-2 z-30 mb-1 max-h-[min(50dvh,24rem)] w-[min(22rem,95%)] overflow-y-auto rounded-lg border border-gray-200 bg-white p-1.5 text-xs text-gray-800 shadow-lg dark:border-gray-700 dark:bg-gray-800 dark:text-gray-100">
