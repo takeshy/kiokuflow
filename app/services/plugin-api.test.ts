@@ -103,3 +103,30 @@ test("project file moves return the new path as the ID for subsequent operations
   assert.equal((await getCachedFile(to))?.content, "YWJj");
   assert.equal(await getCachedFile(from), undefined);
 });
+
+test("Decisions has a separate permission, bound plugin ID and abort signal", async t => {
+  const callbacks = { onRegisterView() {}, onRegisterSettingsTab() {} };
+  const api = (permissions: string[]) => createPluginAPI("book", "en", callbacks, { source: "github", permissions });
+  assert.equal(api(["gemini"]).decisions, undefined);
+  assert.equal(api(["decisions"]).gemini, undefined);
+  assert.ok(createPluginAPI("local", "en", callbacks, { source: "local" }).decisions);
+  const decisions = api(["decisions"]).decisions!;
+  const controller = new AbortController();
+  const model = { id: "jev-latest", label: "JEV (TypeSafe)", provider: "jev" };
+  const args = { input: "A", modelId: model.id, questions: { paid: { type: "boolean" as const, instructions: "Paid?" } } };
+  const mock = t.mock.method(globalThis, "fetch", async (url: unknown, init: RequestInit) => {
+    assert.equal(url, "/api/plugins/book/decisions");
+    assert.equal(init.method, "POST");
+    const payload = JSON.parse(String(init.body));
+    if (payload.action === "listModels") return Response.json([model]);
+    assert.equal(init.signal, controller.signal);
+    assert.deepEqual(payload, { action: "requestDecisions", ...args });
+    return Response.json({ answers: { paid: { type: "boolean", value: true } } });
+  });
+  assert.deepEqual(await decisions.listModels(), [model]);
+  const reply = await decisions.requestDecisions({ ...args, abortSignal: controller.signal });
+  assert.deepEqual(reply.answers.paid, { type: "boolean", value: true });
+  controller.abort();
+  await assert.rejects(decisions.requestDecisions({ ...args, abortSignal: controller.signal }));
+  assert.equal(mock.mock.calls.length, 2);
+});

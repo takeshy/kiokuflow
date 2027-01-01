@@ -908,6 +908,7 @@ export interface TranslationStrings {
   "plugins.localBadge": string;
   "plugins.permissionsTitle": string;
   "plugins.permissionsDescription": string;
+  "plugins.permissionDecisions": string;
   "plugins.permissionGemini": string;
   "plugins.permissionDrive": string;
   "plugins.permissionStorage": string;
@@ -2552,6 +2553,7 @@ const en: TranslationStrings = {
   "plugins.localBadge": "Local",
   "plugins.permissionsTitle": "Permissions Required",
   "plugins.permissionsDescription": "This plugin requests access to the following APIs:",
+  "plugins.permissionDecisions": "Decisions — Send text and questions to configured decision models (usage fees may apply)",
   "plugins.permissionGemini": "Gemini AI — Send messages to Gemini AI",
   "plugins.permissionDrive": "Drive — Read, create, and update files",
   "plugins.permissionStorage": "Storage — Save plugin data",
@@ -4196,6 +4198,7 @@ const ja: TranslationStrings = {
   "plugins.localBadge": "ローカル",
   "plugins.permissionsTitle": "必要な権限",
   "plugins.permissionsDescription": "このプラグインは以下のAPIへのアクセスを要求しています:",
+  "plugins.permissionDecisions": "Decisions — 設定済みの判定モデルにテキストと質問を送信（利用料が発生する場合があります）",
   "plugins.permissionGemini": "Gemini AI — Gemini AIにメッセージを送信",
   "plugins.permissionDrive": "Drive — ファイルの読み取り・作成・更新",
   "plugins.permissionStorage": "Storage — プラグインデータの保存",

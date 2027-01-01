@@ -95,6 +95,25 @@ export function createPluginAPI(
     ReactDOM,
   };
 
+  if (isLocal || options?.permissions?.includes("decisions")) {
+    async function decisions<T>(body: object, signal?: AbortSignal): Promise<T> {
+      signal?.throwIfAborted();
+      const response = await fetch("/api/plugins/" + encodeURIComponent(pluginId) + "/decisions", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body), signal, redirect: "error",
+      });
+      if (!response.ok) throw new Error("Decision request failed (" + response.status + ")");
+      const result = await response.json();
+      signal?.throwIfAborted();
+      return result;
+    }
+    api.decisions = {
+      listModels: () => decisions({ action: "listModels" }),
+      requestDecisions: ({ modelId, input, questions, abortSignal }) =>
+        decisions({ action: "requestDecisions", modelId, input, questions }, abortSignal),
+    };
+  }
+
   // Permission-gated APIs: gemini, drive, storage
   if (hasPermission("gemini")) {
     api.gemini = {

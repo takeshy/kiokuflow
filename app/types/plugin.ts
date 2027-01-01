@@ -1,3 +1,4 @@
+import type { DecisionQuestions, DecisionAnswer } from "~/engine/decision";
 // Plugin system type definitions
 
 import type React from "react";
@@ -6,6 +7,7 @@ import type { WidgetDef } from "~/dashboard/types";
 
 /** Permission scopes a plugin can request in manifest.json */
 export type PluginPermission =
+  | "decisions"
   | "gemini"    // Gemini AI API
   | "drive"     // Drive file operations (read/search/list/create/update)
   | "storage"   // Plugin-scoped persistent storage
@@ -13,6 +15,7 @@ export type PluginPermission =
 
 /** All known permission values (for validation) */
 export const PLUGIN_PERMISSIONS: PluginPermission[] = [
+  "decisions",
   "gemini",
   "drive",
   "storage",
@@ -58,8 +61,25 @@ export interface PluginSettingsTab {
   component: React.ComponentType<{ api: PluginAPI; language?: string; onClose?: () => void }>;
 }
 
+export interface PluginDecisionModel {
+  id: string;
+  label: string;
+  provider: "gemini" | "jev" | "openrouter";
+}
+
+export interface PluginDecisions {
+  listModels(): Promise<PluginDecisionModel[]>;
+  requestDecisions(request: {
+    modelId: string;
+    input: string;
+    questions: DecisionQuestions;
+    abortSignal?: AbortSignal;
+  }): Promise<{ answers: Record<string, DecisionAnswer> }>;
+}
+
 /** API exposed to plugins */
 export interface PluginAPI {
+  decisions?: PluginDecisions;
   // Current language setting (e.g. "en", "ja")
   language: string;
 

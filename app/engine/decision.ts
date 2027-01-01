@@ -23,6 +23,33 @@ export type DecisionValue = boolean | number | string;
 export type DecisionQuestions = Record<string, DecisionDefinition & { instructions: string }>;
 export type DecisionResults = Record<string, DecisionValue>;
 export type DecisionResult = DecisionValue | DecisionResults;
+export type DecisionAnswer =
+  | { type: "boolean"; value: boolean }
+  | { type: "score"; score: number }
+  | { type: "noul"; noul: number }
+  | { type: "choice"; choice: string; confidence?: number; probabilities?: Record<string, number> };
+
+export interface DecisionBatch {
+  results: DecisionResults;
+  answers: Record<string, DecisionAnswer>;
+}
+
+// Only expose validated fields for requested answers. Provider metadata stays in the host.
+function publicAnswer(definition: DecisionDefinition, value: DecisionValue, raw: unknown): DecisionAnswer {
+  if (definition.type === "boolean") return { type: "boolean", value: value as boolean };
+  if (definition.type === "score") return { type: "score", score: value as number };
+  if (definition.type === "noul") return { type: "noul", noul: value as number };
+  const result: DecisionAnswer = { type: "choice", choice: value as string };
+  const { confidence, probabilities } = raw as { confidence?: unknown; probabilities?: unknown };
+  const valid = (n: unknown): n is number => typeof n === "number" && n >= 0 && n <= 1;
+  if (valid(confidence)) result.confidence = confidence;
+  if (probabilities && typeof probabilities === "object" && !Array.isArray(probabilities)) {
+    result.probabilities = Object.fromEntries(Object.entries(probabilities).filter(([key, n]) =>
+      Object.prototype.hasOwnProperty.call(definition.criteria, key) && valid(n)));
+  }
+  return result;
+}
+
 export interface DecisionRequestConfig { provider: "gemini" | "jev" | "openrouter"; apiKey: string; fetchImpl: typeof fetch }
 
 
@@ -83,6 +110,16 @@ export async function requestDecisions(
   config: DecisionRequestConfig,
   signal?: AbortSignal,
 ): Promise<DecisionResults> {
+  return (await requestDecisionBatch(input, definitions, config, signal)).results;
+}
+
+/** Also retain typed answers and choice confidence for plugin integrations. */
+export async function requestDecisionBatch(
+  input: string,
+  definitions: DecisionQuestions,
+  config: DecisionRequestConfig,
+  signal?: AbortSignal,
+): Promise<DecisionBatch> {
   signal?.throwIfAborted();
   if (!config.apiKey.trim()) throw new Error("Decision API key is not configured");
   definitions = parseDecisionQuestions(definitions);
@@ -109,7 +146,7 @@ export async function requestDecisions(
     signal?.addEventListener("abort", cancel, { once: true });
   });
 
-  const run = async (): Promise<DecisionResults> => {
+  const run = async (): Promise<DecisionBatch> => {
     const request = config.fetchImpl;
     for (let attempt = 0; attempt < 3; attempt++) {
       controller.signal.throwIfAborted();
@@ -139,6 +176,7 @@ export async function requestDecisions(
       if (!response.ok) throw new Error(`Decision request failed: HTTP ${response.status}`);
       const payload: unknown = await response.json();
       const answers = (payload as { answers?: Record<string, { type?: unknown; choice?: unknown; score?: unknown; noul?: unknown }> } | null)?.answers;
+      const typed: [string, DecisionAnswer][] = [];
       const results: DecisionResults = Object.fromEntries(Object.entries(definitions).map(([name, definition]) => {
         const answer = answers && Object.prototype.hasOwnProperty.call(answers, name) ? answers[name] : undefined;
         let result: unknown;
@@ -158,10 +196,11 @@ export async function requestDecisions(
           result = answer.choice;
         }
         validateDecisionValue(result, definition);
+        typed.push([name, publicAnswer(definition, result, answer)]);
         return [name, result];
       }));
       controller.signal.throwIfAborted();
-      return results;
+      return { results, answers: Object.fromEntries(typed) };
     }
     throw new Error("Decision rate limit exceeded");
   };

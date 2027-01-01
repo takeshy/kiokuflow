@@ -211,6 +211,44 @@ const response = await api.gemini.chat(
 // response is the model's text reply
 ```
 
+#### Decisions API
+
+Declare `"decisions"` in `manifest.json` permissions. On Web, the server checks that the plugin is enabled and approved. Local development plugins follow the local plugin policy. Desktop requires the explicit permission. Chat access alone does not grant it. Web uses the signed-in personal workspace.
+
+```js
+const models = await api.decisions?.listModels() ?? [];
+// Let the user choose from the returned IDs and labels before sending text.
+const model = models.find(item => item.id === selectedModelId);
+if (model) {
+  const { answers } = await api.decisions.requestDecisions({
+    modelId: model.id,
+    input: "Train fare",
+    questions: {
+      category: {
+        type: "choice",
+        instructions: "Classify the purchase",
+        criteria: { travel: "Transportation", other: "Other or unclear" },
+      },
+    },
+    abortSignal: controller.signal, // optional AbortController
+  });
+  console.log(answers.category.choice);
+}
+```
+
+Each model has an `id`, `label` and `provider`. Available models depend on unlocked credentials and JEV routing. The IDs are `gemini-decision-2`, `jev-latest` (TypeSafe) and `~typesafe/jev-latest` (OpenRouter). Re-select the model if the provider changes. Keys stay in the host. The selected service receives the input and questions and may charge for use.
+
+Send up to 64 named questions and 255 criteria per question, with a combined 32 KiB limit on the UTF-8 JSON for `{ input, questions }`. Each question requires instructions and a type. Each answer contains its type and the corresponding field below.
+
+| Type | Criteria | Answer field |
+| --- | --- | --- |
+| `choice` | Map of at least two names to descriptions | `choice` with optional numeric `confidence` and `probabilities` by choice |
+| `boolean` | None | `value`, true or false |
+| `score` | Ordered array of at least two descriptions | `score` between zero and the last index |
+| `noul` | None | `noul` between zero and one |
+
+Cancellation, an unavailable model, or an invalid or incomplete answer rejects the request. The host never returns a partial batch.
+
 #### Active File Change Listener
 
 ```typescript

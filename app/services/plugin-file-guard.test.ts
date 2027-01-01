@@ -70,6 +70,7 @@ test("PluginAPI surface stays an explicit allowlist", () => {
     "assets",
     "React",
     "ReactDOM",
+    "decisions",
     "gemini",
     "drive",
     "storage",

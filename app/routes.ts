@@ -131,6 +131,7 @@ export default [
   // Public (no auth) — serves published Drive files with correct Content-Type
   route("public/file/:fileId/:fileName", "routes/public.file.$fileId.$fileName.tsx"),
   route("api/plugins", "routes/api.plugins.tsx"),
+  route("api/plugins/:id/decisions", "routes/api.plugins.$id.decisions.tsx"),
   route("api/plugins/:id", "routes/api.plugins.$id.tsx"),
   route("api/agent-plugins", "routes/api.agent-plugins.tsx"),
   route("api/agent-plugins/:name", "routes/api.agent-plugins.$name.tsx"),

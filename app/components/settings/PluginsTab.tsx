@@ -37,6 +37,7 @@ function formatVersion(v: string): string {
 }
 
 const PERMISSION_I18N_KEYS: Record<PluginPermission, keyof TranslationStrings> = {
+  decisions: "plugins.permissionDecisions",
   gemini: "plugins.permissionGemini",
   drive: "plugins.permissionDrive",
   storage: "plugins.permissionStorage",
